@@ -6,8 +6,10 @@ import { displayTime, votingWindow, type ScheduledReminderKind } from './schedul
 
 import { reactionStore, type ReactionStore } from './reaction-store.js';
 import { addReminderReactions, reactionInstructions } from './reactions.js';
-import { DeliveryStore } from './delivery-store.js';
-const deliveryStore = new DeliveryStore('data/reminder-deliveries');
+import { deliveryStore, type DeliveryStore } from './delivery-store.js';
+import type { DeliveryReport } from './history.js';
+
+type DeliveryState = Pick<DeliveryStore, 'claim'> & Partial<Pick<DeliveryStore, 'history'>>;
 
 const messages = {
     'voting-open':
@@ -33,10 +35,10 @@ export async function sendReminder(
     config: ReminderConfig,
     kind: ScheduledReminderKind = 'voting-open',
     now: Date = new Date(),
-    store: Pick<DeliveryStore, 'claim'> = deliveryStore,
+    store: DeliveryState = deliveryStore,
     preferences: ReactionStore = reactionStore,
 ) {
-    const deliver = await prepareReminder(client, config, kind, now, store, preferences);
+    const deliver = await prepareReminder(client, config, kind, now, store, preferences, 'manual');
     return deliver();
 }
 
@@ -46,8 +48,9 @@ export async function prepareReminder(
     config: ReminderConfig,
     kind: ScheduledReminderKind,
     now: Date,
-    store: Pick<DeliveryStore, 'claim'>,
+    store: DeliveryState,
     preferences: ReactionStore = reactionStore,
+    source: DeliveryReport['source'] = 'scheduled',
 ) {
     const window = votingWindow(now);
     if (now < window.opens || now >= window.closes) {
@@ -56,7 +59,27 @@ export async function prepareReminder(
         );
     }
     const { leaders } = await resolveReminderTarget(client, config);
-    return () => deliverLeaderDMs(leaders.values(), config.guildId, kind, now, store, preferences);
+    return async () => {
+        const result = await deliverLeaderDMs(leaders.values(), config.guildId, kind, now, store, preferences);
+        // Diagnostics never control delivery. Even a failed report write must not trigger a retry.
+        try {
+            await store.history?.save(config.guildId, {
+                at: now.getTime(),
+                opens: window.opens.getTime(),
+                kind,
+                source,
+                sent: result.sent,
+                skipped: result.skipped,
+                suppressed: result.suppressed,
+                optedOut: result.optedOut,
+                failed: result.failed.length,
+                controlsFailed: result.controlsFailed.length,
+            });
+        } catch (error) {
+            logError('Could not save reminder delivery report', error);
+        }
+        return result;
+    };
 }
 
 /** Shared after roster resolution so an isolated exercise can target just its verified tester. */
@@ -65,7 +88,7 @@ export async function deliverLeaderDMs(
     guildId: string,
     kind: ScheduledReminderKind,
     now: Date,
-    store: Pick<DeliveryStore, 'claim'>,
+    store: DeliveryState,
     preferences: ReactionStore,
     render = buildReminderMessage,
 ) {

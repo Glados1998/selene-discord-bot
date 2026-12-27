@@ -1,6 +1,8 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { loadReminderConfig, loadScheduleConfig } from '../config.js';
+import { deliveryStore } from '../reminders/delivery-store.js';
+import { formatReport } from '../reminders/history.js';
+import { loadRetentionCycles, loadReminderConfig, loadScheduleConfig } from '../config.js';
 import { resolveReminderTarget } from '../reminders/target.js';
 
 /** Checks connectivity and reminder prerequisites without sending a notification. */
@@ -37,14 +39,31 @@ export const status = {
         try {
             // Use a unique directory, never a delivery claim, so diagnostics cannot
             // suppress or duplicate a scheduled reminder. Remove it after probing.
-            await mkdir('data/reminder-deliveries', { recursive: true });
-            const probe = await mkdtemp('data/reminder-deliveries/.health-');
-            await rm(probe, { recursive: true });
+            for (const folder of [
+                'reminder-deliveries',
+                'reminder-deliveries/history',
+                'reminder-reactions/preferences',
+                'reminder-reactions/messages',
+                'reminder-reactions/selections',
+            ]) {
+                await mkdir(`data/${folder}`, { recursive: true, mode: 0o700 });
+                const probe = await mkdtemp(`data/${folder}/.health-`);
+                await rm(probe, { recursive: true });
+            }
             lines.push('Reminder storage: writable');
         } catch {
             lines.push('Reminder storage: write check failed');
         }
-        lines.push('These checks do not confirm a past or future message delivery.');
+        try {
+            const { reports, unreadable } = await deliveryStore.history.recent(interaction.guildId!);
+            lines.push(`History retention: ${loadRetentionCycles()} completed cycles`, '', '**Recent reminder runs**');
+            if (reports.length) lines.push(...reports.map(formatReport));
+            else lines.push('No completed runs recorded.');
+            if (unreadable) lines.push(`Unreadable reports: ${unreadable}`);
+            lines.push('Sent means Discord accepted the DM. It does not confirm the recipient read it.');
+        } catch {
+            lines.push('Delivery history unavailable. Check storage and retention settings.');
+        }
         await interaction.editReply({ content: lines.join('\n'), allowedMentions: { parse: [] } });
     },
 };

@@ -70,3 +70,12 @@ export function loadCommandAccessConfig(env: Environment = process.env) {
     }
     return { guildId, adminRoleId, leaderRoleId };
 }
+
+/** Only completed voting cycles count toward this limit. */
+export function loadRetentionCycles(env: Environment = process.env): number {
+    const value = env.REMINDER_RETENTION_CYCLES?.trim() ?? '8';
+    if (!/^[1-9]\d?$/.test(value) || Number(value) > 52) {
+        throw new DiagnosticError('REMINDER_RETENTION_CYCLES must be a whole number from 1 to 52.');
+    }
+    return Number(value);
+}

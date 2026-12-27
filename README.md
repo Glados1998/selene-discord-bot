@@ -27,6 +27,7 @@ If `.env` already exists, edit it instead of copying over it. Fill in:
 | `CLIENT_ID` | Application ID from the Developer Portal | Command registration |
 | `GUILD_ID` | Selene - Atreides server ID (Copy Server ID with Discord Developer Mode enabled) | Bot and command registration |
 | `ADMIN_ROLE_ID` | Exact admin role ID from the configured server | Access to administrator commands |
+| `REMINDER_RETENTION_CYCLES` | Optional integer from 1 to 52, default 8 | Completed voting cycles to retain |
 
 Keep the token private. `.env` and local environment variants are ignored by Git. Configuration errors identify the variable without printing its value.
 
@@ -65,7 +66,7 @@ npm run deploy
 
 This replaces the application's complete guild command list in `GUILD_ID` with the commands defined in this project. Currently that list contains `/schedule`, `/info`, `/reminders`, `/status`, `/reminder-check`, and `/reminder-send`. Registration is separate from bot startup.
 
-After starting the bot, look for `Logged in as ...`, then invoke `/status` in the configured server. The private response reports connection readiness, uptime, latency, configured schedule, reminder permissions, and storage writability. It does not send a reminder or prove message delivery. Stop with Ctrl+C; SIGINT and SIGTERM close the Discord client.
+After starting the bot, look for `Logged in as ...`, then invoke `/status` in the configured server. The private response reports connection readiness, uptime, latency, configured schedule, reminder permissions, storage writability, and the last three recorded reminder runs. It sends no DMs. Stop with Ctrl+C; SIGINT and SIGTERM close the Discord client.
 
 ## Code layout
 
@@ -150,6 +151,20 @@ If the bot was offline, cleanup catches up when it reconnects, even after the on
 The bot only deletes recorded messages that it authored in the matching recipient’s DM. User messages and untracked conversation history are untouched. Earlier reminder DMs with saved IDs are eligible, but acknowledgement/error messages from before tracking was introduced cannot be removed automatically. No extra cleanup notification is sent.
 
 Preserve `data/reminder-reactions/` to retain message IDs. Cleanup removes message records only after successful deletion (or Discord confirms the message is already gone). It keeps delivery claims and cycle choices, so clearing the chat cannot resend a reminder or change next cycle’s eligibility. Restart the updated bot to enable cleanup; no slash-command registration change is needed.
+
+## Delivery history and retention
+
+The private admin command `/status` shows up to three recorded runs for this server. Each entry shows the start time, opening or final reminder, manual or scheduled source, and counts for sent, failed or uncertain, previously attempted, opted out, and voted or snoozed. A DM whose reaction controls failed is included in the sent count. Discord accepting a DM does not tell us whether the recipient read it.
+
+Each completed run adds one aggregate JSON report under `data/reminder-deliveries/history/`. Reports contain no recipient list or message text. Previews and isolated simulations stay out of the reports. Earlier versions recorded claims without outcomes, so there is no historical backfill. Interrupted runs and failures before delivery starts may have no report. A failed report write is logged and cannot trigger another DM.
+
+By default the bot keeps eight **completed** cycles plus any current and future cycles. Set `REMINDER_RETENTION_CYCLES` to an integer from 1 to 52 to change this. On startup and each Tuesday at 06:00 Amsterdam time, even with automatic reminders disabled, it removes expired claims, reports and saved cycle choices for the configured server. It uses the voting cycle encoded in the record name, independent of file modification times. Failed scans retry hourly.
+
+- Personal opt-outs and opt-ins never expire. Cycle choices still stop affecting delivery at the close of their own cycle.
+- Message tracking stays intact until Discord cleanup confirms deletion. Unrecognized files, other servers and `data/simulations/` are outside the retention policy.
+- Before a rollout or a shorter retention period, back up the volume and run `npm run retention:preview` against that data. The preview prints the earliest retained opening in UTC and eligible file counts without changing files or connecting to Discord.
+
+This single-process deployment continues to use JSON with atomic replacement for settings and reports, and exclusive creation for claims. Keeping the same formats avoids migrating live opt-outs, message IDs and duplicate protection. Reconsider SQLite if historical queries or multi-record transactions become necessary.
 
 ## Automatic weekly reminders
 

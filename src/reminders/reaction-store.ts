@@ -1,8 +1,8 @@
 /** Durable DM preferences, message ownership and cycle choices. Run one bot process per data directory. */
 import { DiagnosticError } from '../errors.js';
-import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { recordNames, safeKey, writeRecord } from './storage.js';
 
 export type ReminderChoice = 'voted' | 'snoozed';
 export interface ActiveChoice {
@@ -17,11 +17,6 @@ export interface ReminderMessage {
     closes: number;
     test: boolean;
     reactable?: boolean;
-}
-
-function safeKey(value: string): string {
-    if (!/^[a-zA-Z0-9-]+$/.test(value)) throw new DiagnosticError('Invalid reminder state key.');
-    return value;
 }
 
 export class ReactionStore {
@@ -45,25 +40,6 @@ export class ReactionStore {
         }
     }
 
-    private async writeRecord(folder: string, key: string, value: unknown): Promise<void> {
-        const directory = join(this.directory, folder);
-        await mkdir(directory, { recursive: true });
-        const target = join(directory, `${safeKey(key)}.json`);
-        const temporary = `${target}.${randomUUID()}.tmp`;
-        try {
-            const file = await open(temporary, 'wx', 0o600);
-            try {
-                await file.writeFile(JSON.stringify(value));
-                await file.sync();
-            } finally {
-                await file.close();
-            }
-            await rename(temporary, target);
-        } finally {
-            await rm(temporary, { force: true });
-        }
-    }
-
     // No cycle in this key. Existing leaders keep receiving DMs until they opt out.
     async remindersEnabled(guildId: string, userId: string): Promise<boolean> {
         const key = safeKey(`${guildId}-${userId}`);
@@ -80,22 +56,17 @@ export class ReactionStore {
     }
 
     async setRemindersEnabled(guildId: string, userId: string, enabled: boolean): Promise<void> {
-        await this.writeRecord('preferences', `${guildId}-${userId}`, enabled);
+        await writeRecord(join(this.directory, 'preferences'), `${guildId}-${userId}`, enabled);
     }
 
     async bind(messageId: string, binding: ReminderMessage): Promise<void> {
-        await this.writeRecord('messages', messageId, binding);
+        await writeRecord(join(this.directory, 'messages'), messageId, binding);
     }
 
     async messageIds(): Promise<string[]> {
-        try {
-            return (await readdir(join(this.directory, 'messages')))
-                .filter(name => /^[a-zA-Z0-9-]+\.json$/.test(name))
-                .map(name => name.slice(0, -5));
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-            throw error;
-        }
+        return (await recordNames(join(this.directory, 'messages')))
+            .filter(name => /^[a-zA-Z0-9-]+\.json$/.test(name))
+            .map(name => name.slice(0, -5));
     }
 
     async forgetMessage(messageId: string): Promise<void> {
@@ -184,11 +155,14 @@ export class ReactionStore {
         choice: ReminderChoice,
         messageId: string | null = null,
     ): Promise<void> {
-        await this.writeRecord('selections', this.selectionKey(guildId, userId, opens), { choice, messageId });
+        await writeRecord(join(this.directory, 'selections'), this.selectionKey(guildId, userId, opens), {
+            choice,
+            messageId,
+        });
     }
 
     async clearChoice(guildId: string, userId: string, opens: number): Promise<void> {
-        await this.writeRecord('selections', this.selectionKey(guildId, userId, opens), null);
+        await writeRecord(join(this.directory, 'selections'), this.selectionKey(guildId, userId, opens), null);
     }
 }
 

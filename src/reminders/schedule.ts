@@ -90,3 +90,12 @@ export function displayTime(date: Date): string {
     const seconds = Math.floor(date.getTime() / 1000);
     return `<t:${seconds}:F> (<t:${seconds}:R>)`;
 }
+
+/** The upcoming or active Sunday is cycle zero. Count back in local weeks across DST. */
+export function retentionBoundary(now: Date, completedCycles: number): Date {
+    if (!Number.isInteger(completedCycles) || completedCycles < 1 || completedCycles > 52) {
+        throw new RangeError('Invalid number of completed voting cycles.');
+    }
+    const sunday = localCalendar(votingWindow(now).opens);
+    return localInstant(addDays(sunday, -7 * completedCycles), '21:00');
+}

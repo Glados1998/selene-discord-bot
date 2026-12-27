@@ -4,6 +4,7 @@
   "description": "Landsraad decree voting reminders for the Selene - Atreides Discord guild.",
   "main": "dist/index.js",
   "scripts": {
+    "retention:preview": "node --import tsx src/preview-retention.ts",
     "simulate:cycle": "node --import tsx src/simulate-cycle.ts",
     "dev": "tsx watch src/index.ts",
     "typecheck": "tsc --project tsconfig.check.json",

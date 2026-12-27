@@ -46,7 +46,7 @@ docker compose run --rm --no-deps bot node dist/deploy-commands.js
 
 Command registration replaces this application's complete command list in the configured guild. Confirm the target IDs before running it.
 
-Stop the development bot before enabling production reminders. If moving existing delivery claims for the same guild, copy `data/reminder-deliveries/` into the production volume before starting; local test-guild claims are not needed for a different guild.
+Stop the development bot before enabling production reminders. When moving the same guild to a new host, transfer both `data/reminder-deliveries/` and `data/reminder-reactions/` before starting. Keep the test server’s data separate.
 
 ```sh
 docker compose up -d
@@ -54,6 +54,15 @@ docker compose logs --tail=100 -f bot
 ```
 
 For a host without containers, use Node.js 22.18+ on the 22.x line or Node.js 24.11+, run `npm ci`, `npm run check`, and `npm run deploy`, then run `npm start` under the host's process supervisor with the repository root as its working directory. Preserve the `data/` directory. Keep only one instance running.
+
+## Retention rollout and recovery
+
+1. Preserve a private backup of the complete `/app/data` volume before the first rollout or shortening retention. Use a volume snapshot or stop writes while copying. Keep the old image and the backup until verification is complete.
+2. Set `REMINDER_RETENTION_CYCLES` if you want a value other than eight completed cycles. Valid values are 1 through 52. Startup rejects invalid values.
+3. Preview on the target volume or a copy with the same guild and retention configuration. Run `node dist/preview-retention.js` in the built image or `npm run retention:preview` from the checkout. The command needs `GUILD_ID` and `ADMIN_ROLE_ID` but no Discord token. Check the UTC cutoff, file counts and any failures before starting the updated bot.
+4. Start one instance. The first ready scheduler tick prunes expired records, even with `REMINDERS_ENABLED=false`. Subsequent scans run at Tuesday 06:00 Amsterdam time. Check the `Reminder history retention` logs. The bot retries scan failures hourly. Discord message cleanup runs independently.
+5. Check `/status` for storage access and the latest three aggregate reports. An empty history on first startup is expected. Check the next real run against the delivery logs. No command registration or database migration is required.
+6. For recovery, stop the bot before restoring files. Keep any newer claims and preferences. Restoring an older snapshot alone can lose opt-outs and cause duplicate sends. Verify the configured volume, guild, and claims before resuming reminders. Backups and platform logs have their own retention policies.
 
 ## Verification and updates
 

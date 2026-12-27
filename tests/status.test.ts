@@ -11,6 +11,7 @@ import {
     PermissionFlagsBits,
     type ChatInputCommandInteraction,
 } from 'discord.js';
+import { deliveryStore } from '../src/reminders/delivery-store.js';
 import { status } from '../src/commands/status.js';
 
 const settings = {
@@ -61,6 +62,7 @@ test('status is private, checks prerequisites, and leaves no delivery claims', a
             },
         };
         const interaction = {
+            guildId: settings.GUILD_ID,
             client,
             deferReply: async (options: unknown) => {
                 assert.deepEqual(options, { flags: MessageFlags.Ephemeral });
@@ -76,7 +78,21 @@ test('status is private, checks prerequisites, and leaves no delivery claims', a
         assert.match(replies[0]!.content, /DM recipients: ready/);
         assert.match(replies[0]!.content, /storage: writable/);
         assert.deepEqual(replies[0]!.allowedMentions, { parse: [] });
-        assert.deepEqual(await readdir('data/reminder-deliveries'), []);
+        assert.deepEqual(await readdir('data/reminder-deliveries'), ['history']);
+        assert.deepEqual(await readdir('data/reminder-deliveries/history'), []);
+        assert.match(replies[0]!.content, /No completed runs recorded/);
+        await deliveryStore.history.save(settings.GUILD_ID, {
+            at: 1792958400000,
+            opens: 1792958400000,
+            source: 'scheduled',
+            kind: 'voting-open',
+            sent: 7,
+            skipped: 0,
+            suppressed: 0,
+            optedOut: 1,
+            failed: 2,
+            controlsFailed: 1,
+        });
         client.guilds.fetch = async () => {
             throw new Error('private API details');
         };
@@ -85,6 +101,8 @@ test('status is private, checks prerequisites, and leaves no delivery claims', a
         assert.match(replies[1]!.content, /configuration: invalid/);
         assert.match(replies[1]!.content, /target: check failed/);
         assert.doesNotMatch(replies[1]!.content, /private API details/);
+        assert.match(replies[1]!.content, /Opening \(scheduled\).*7 sent · 2 failed or uncertain/s);
+        assert.match(replies[1]!.content, /1 reaction setup/);
     } finally {
         process.chdir(cwd);
         for (const key of Object.keys(settings)) {
