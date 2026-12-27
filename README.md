@@ -92,6 +92,16 @@ Manual and automatic reminders of the same kind share a persistent per-recipient
 
 `src/reminders/send.ts` owns message construction and delivery, shared by manual and scheduled reminders.
 
+## Simulate a full voting cycle on the test server
+
+Run `npm run simulate:cycle` from the project root with the test bot’s local environment and `REMINDERS_ENABLED=false`. The command uses the dedicated test application and server and checks that the application owner has both the admin and guild leader roles. Only that account receives test DMs. The simulation runs as a standalone process and needs no slash-command registration.
+
+1. The opening DM arrives with ✅ and 💤. Try one, then the other to check that the bot rejects a conflicting choice. Remove the accepted reaction before choosing again. If Discord still highlights a rejected reaction, remove it and add it again.
+2. After 90 seconds, the bot runs the Monday check. A saved choice skips the final reminder. Leave both reactions clear to receive the final DM.
+3. After another 45 seconds, the bot simulates Tuesday closing, deletes the tracked DMs from this run, verifies their removal with Discord and exits. Ctrl+C during the exercise also starts cleanup.
+
+Each run uses its own directory under `data/simulations/`. The weekly schedule, delivery records, reaction choices and unrelated DMs are unaffected. The terminal reports delivery, reaction events, suppression and deletion results. For a second run, use the other final reminder outcome.
+
 ## Respond to a reminder
 
 Both reminder DMs include two reactions:

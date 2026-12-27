@@ -1,5 +1,5 @@
 /** Shared manual/scheduled delivery. Text is conditional because game outcomes are not queried. */
-import { escapeMarkdown, type Client } from 'discord.js';
+import { escapeMarkdown, type Client, type GuildMember } from 'discord.js';
 import { resolveReminderTarget, type ReminderConfig } from './target.js';
 import { displayTime, votingWindow, type ScheduledReminderKind } from './schedule.js';
 
@@ -32,19 +32,28 @@ export async function sendReminder(
         throw new Error('Voting is outside the scheduled window. Use /reminder-send test:true for a private preview.');
     }
     const { leaders } = await resolveReminderTarget(client, config);
-    const deliveryKind = kind;
+    return deliverLeaderDMs(leaders.values(), config.guildId, kind, now, store, preferences);
+}
+
+/** Shared after roster resolution so an isolated exercise can target just its verified tester. */
+export async function deliverLeaderDMs(
+    leaders: Iterable<GuildMember>, guildId: string, kind: ScheduledReminderKind, now: Date,
+    store: Pick<DeliveryStore, 'claim'>, preferences: ReactionStore,
+    render = buildReminderMessage,
+) {
+    const window = votingWindow(now);
     const result = { sent: 0, skipped: 0, suppressed: 0, failed: [] as string[], controlsFailed: [] as string[] };
-    for (const member of leaders.values()) {
-        await preferences.withRecipient(config.guildId, member.id, async () => {
-            if (await preferences.choice(config.guildId, member.id, window.opens.getTime())) {
+    for (const member of leaders) {
+        await preferences.withRecipient(guildId, member.id, async () => {
+            if (await preferences.choice(guildId, member.id, window.opens.getTime())) {
                 result.suppressed++;
                 return;
             }
-            const key = `${config.guildId}-dm-${window.opens.getTime()}-${deliveryKind}-${member.id}`;
+            const key = `${guildId}-dm-${window.opens.getTime()}-${kind}-${member.id}`;
             if (!await store.claim(key)) { result.skipped++; return; }
             let message;
             try {
-                message = await member.send(buildReminderMessage(member.displayName, deliveryKind, now));
+                message = await member.send(render(member.displayName, kind, now));
                 result.sent++;
             } catch {
                 // A rejected or uncertain send remains claimed to avoid duplicate DMs.
@@ -53,7 +62,7 @@ export async function sendReminder(
             }
             try {
                 await addReminderReactions(message, {
-                    guildId: config.guildId, userId: member.id, channelId: message.channelId,
+                    guildId, userId: member.id, channelId: message.channelId,
                     opens: window.opens.getTime(), closes: window.closes.getTime(), test: false,
                 }, preferences);
             } catch {

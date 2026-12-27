@@ -14,6 +14,7 @@ export async function addReminderReactions(message: Message, binding: ReminderMe
 export async function handleReminderReaction(
     reaction: MessageReaction | PartialMessageReaction, user: User | PartialUser, guildId: string,
     store: ReactionStore = reactionStore, now: Date = new Date(), action: 'add' | 'remove' = 'add',
+    replyPrefix = '',
 ): Promise<void> {
     if (user.bot || user.id === reaction.client.user?.id || reaction.message.guildId || reaction.emoji.id) return;
     const choice: ReminderChoice | undefined = reaction.emoji.name === reminderReactions.voted ? 'voted'
@@ -24,7 +25,7 @@ export async function handleReminderReaction(
         const binding = await store.message(reaction.message.id);
         if (!binding || binding.reactable === false || binding.guildId !== guildId || binding.userId !== user.id || binding.channelId !== reaction.message.channelId) return;
         const reply = async (content: string) => {
-            const message = await user.send({ content, allowedMentions: { parse: [] } });
+            const message = await user.send({ content: replyPrefix + content, allowedMentions: { parse: [] } });
             await store.bind(message.id, { ...binding, channelId: message.channelId, reactable: false });
         };
         const window = votingWindow(now);
