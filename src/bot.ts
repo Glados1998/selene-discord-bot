@@ -1,4 +1,5 @@
 /** Builds the Discord client. Every registered command passes the same authorization gate. */
+import { logError } from './errors.js';
 import { Client, Events, GatewayIntentBits, Partials } from 'discord.js';
 import { handleReminderReaction, handleReminderReactionRemoval } from './reminders/reactions.js';
 import { commands } from './commands/index.js';
@@ -12,13 +13,13 @@ export function createBot(access: CommandAccessConfig): Client {
 
     client.on(Events.MessageReactionAdd, (reaction, user) => {
         void handleReminderReaction(reaction, user, access.guildId).catch(error => {
-            console.error('Reminder reaction could not be processed or acknowledged:', error instanceof Error ? error.message : 'Unknown error');
+            logError('Reminder reaction could not be processed or acknowledged', error);
         });
     });
 
     client.on(Events.MessageReactionRemove, (reaction, user) => {
         void handleReminderReactionRemoval(reaction, user, access.guildId).catch(error => {
-            console.error('Reminder reaction removal could not be processed or acknowledged:', error instanceof Error ? error.message : 'Unknown error');
+            logError('Reminder reaction removal could not be processed or acknowledged', error);
         });
     });
 
@@ -27,7 +28,7 @@ export function createBot(access: CommandAccessConfig): Client {
     });
 
     client.on(Events.Error, error => {
-        console.error('Discord client error:', error);
+        logError('Discord client error', error);
     });
 
     client.on(Events.InteractionCreate, async interaction => {
@@ -39,7 +40,7 @@ export function createBot(access: CommandAccessConfig): Client {
             if (!await authorizeCommand(interaction, access, command.access)) return;
             await command.execute(interaction);
         } catch (error) {
-            console.error(`Command /${interaction.commandName} failed:`, error);
+            logError(`Command /${interaction.commandName} failed`, error);
         }
     });
 

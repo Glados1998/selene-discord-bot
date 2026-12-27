@@ -1,4 +1,5 @@
 /** Durable DM preferences, message ownership and cycle choices. Run one bot process per data directory. */
+import { DiagnosticError } from '../errors.js';
 import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +17,7 @@ export interface ReminderMessage {
 }
 
 function safeKey(value: string): string {
-    if (!/^[a-zA-Z0-9-]+$/.test(value)) throw new Error('Invalid reminder state key.');
+    if (!/^[a-zA-Z0-9-]+$/.test(value)) throw new DiagnosticError('Invalid reminder state key.');
     return value;
 }
 
@@ -53,7 +54,7 @@ export class ReactionStore {
         const key = safeKey(`${guildId}-${userId}`);
         try {
             const value: unknown = JSON.parse(await readFile(join(this.directory, 'preferences', `${key}.json`), 'utf8'));
-            if (typeof value !== 'boolean') throw new Error('Invalid reminder preference.');
+            if (typeof value !== 'boolean') throw new DiagnosticError('Invalid reminder preference.');
             return value;
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
@@ -96,7 +97,7 @@ export class ReactionStore {
             typeof record.channelId !== 'string' || !Number.isSafeInteger(record.opens) ||
             !Number.isSafeInteger(record.closes) || record.closes <= record.opens || typeof record.test !== 'boolean' ||
             (record.reactable !== undefined && typeof record.reactable !== 'boolean')) {
-            throw new Error('Invalid stored reminder message.');
+            throw new DiagnosticError('Invalid stored reminder message.');
         }
         return record;
     }
@@ -117,7 +118,7 @@ export class ReactionStore {
             const selection = value as ActiveChoice | undefined;
             if (!selection || !['voted', 'snoozed'].includes(selection.choice) ||
                 (selection.messageId !== null && typeof selection.messageId !== 'string')) {
-                throw new Error('Invalid stored reminder selection.');
+                throw new DiagnosticError('Invalid stored reminder selection.');
             }
             return selection;
         } catch (error) {

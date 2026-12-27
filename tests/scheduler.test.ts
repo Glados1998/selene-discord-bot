@@ -7,7 +7,9 @@ import { loadScheduleConfig } from '../src/config.js';
 import { dueReminders } from '../src/reminders/schedule.js';
 import { DeliveryStore } from '../src/reminders/delivery-store.js';
 import { createScheduler } from '../src/reminders/scheduler.js';
-import { buildReminderMessage } from '../src/reminders/send.js';
+import { ReactionStore } from '../src/reminders/reaction-store.js';
+import { config, fixture } from './reminder-fixture.js';
+import { buildReminderMessage, prepareReminder } from '../src/reminders/send.js';
 
 const schedule = { mondayTime: '20:00' };
 const env = {
@@ -36,8 +38,8 @@ test('both slots follow Amsterdam winter and summer time, including weeks after 
         ['2026-11-02T19:00:00Z', 'final'],
         ['2026-03-29T19:00:00Z', 'voting-open'],
         ['2026-10-25T20:00:00Z', 'voting-open'],
-    ]) {
-        assert.equal(dueReminders(new Date(date!), schedule)[0]?.kind, kind, date);
+    ] as const) {
+        assert.equal(dueReminders(new Date(date), schedule)[0]?.kind, kind, date);
     }
     assert.deepEqual(dueReminders(new Date('2026-10-11T18:59:59Z'), schedule), []);
     assert.equal(dueReminders(new Date('2026-10-11T19:59:59Z'), schedule).length, 1);
@@ -77,7 +79,7 @@ test('scheduler skips offline clients, serializes ticks, and does not retry unce
             claimed.add(key);
             return true;
         },
-        send: async () => { sends++; throw new Error('Uncertain delivery'); },
+        prepare: async () => async () => { sends++; throw new Error('Uncertain delivery'); },
         onError: error => { failures.push(error); },
     });
     await scheduler.tick();
@@ -103,7 +105,7 @@ test('scheduler never sends when durable storage fails', async () => {
         schedule, guildId: env.GUILD_ID, isReady: () => true,
         now: () => new Date('2026-10-11T19:00:00Z'),
         claim: async () => { throw new Error('Disk unavailable'); },
-        send: async () => { sends++; }, onError: () => { errors++; },
+        prepare: async () => async () => { sends++; }, onError: () => { errors++; },
     });
     await scheduler.tick();
     assert.equal(sends, 0);
@@ -130,4 +132,93 @@ test('final reminder defaults to Monday evening and never runs on Tuesday', () =
 
 test('Friday no longer sends a preparation DM', () => {
     assert.deepEqual(dueReminders(new Date('2026-10-23T18:00:00Z'), schedule), []);
+});
+
+test('roster outages back off without claiming the slot, then recover exactly once across restarts', async context => {
+    const directory = await mkdtemp(join(tmpdir(), 'selene-recovery-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    const store = new DeliveryStore(join(directory, 'claims'));
+    const preferences = new ReactionStore(directory);
+    const { client, payloads, members } = fixture();
+    members.delete('blocked');
+    const fetch = client.guilds.fetch.bind(client.guilds);
+    let lookups = 0;
+    context.mock.method(client.guilds, 'fetch', async () => {
+        if (++lookups <= 2) throw new Error('Temporary roster failure');
+        return fetch(config.guildId);
+    });
+    let time = Date.parse('2026-10-18T19:00:00Z');
+    let claims = 0;
+    const errors: unknown[] = [];
+    const start = () => createScheduler({
+        guildId: config.guildId, schedule, isReady: () => true, now: () => new Date(time),
+        prepare: (kind, now) => prepareReminder(client, config, kind, now, store, preferences),
+        claim: key => { claims++; return store.claim(key); },
+        onError: error => errors.push(error),
+    });
+    const scheduler = start();
+    await scheduler.tick();
+    time += 30_000;
+    await scheduler.tick();
+    time += 30_000;
+    await scheduler.tick();
+    assert.equal(lookups, 2);
+    assert.equal(errors.length, 2);
+    assert.equal(claims, 0);
+    assert.equal(payloads.length, 0);
+    time += 30_000;
+    await Promise.all([scheduler.tick(), scheduler.tick()]);
+    await scheduler.tick();
+    assert.equal(lookups, 3);
+    assert.equal(claims, 1);
+    assert.equal(payloads.length, 1);
+    await scheduler.stop();
+    const restarted = start();
+    await restarted.tick();
+    await restarted.stop();
+    assert.equal(claims, 2);
+    assert.equal(payloads.length, 1);
+});
+
+test('a late roster cannot send or claim a stale slot and the next slot remains eligible', async () => {
+    let now = new Date('2026-10-18T19:59:30Z');
+    const claimed: string[] = [];
+    const sent: string[] = [];
+    const scheduler = createScheduler({
+        schedule, guildId: config.guildId, isReady: () => true, now: () => now,
+        prepare: async kind => {
+            if (kind === 'voting-open') now = new Date('2026-10-18T20:00:00Z');
+            return async () => sent.push(kind);
+        },
+        claim: async key => { claimed.push(key); return true; },
+    });
+    await scheduler.tick();
+    await scheduler.tick();
+    assert.deepEqual(claimed, []);
+    assert.deepEqual(sent, []);
+    now = new Date('2026-10-19T18:00:00Z');
+    await scheduler.tick();
+    assert.deepEqual(claimed, [`${config.guildId}-2026-10-19-final`]);
+    assert.deepEqual(sent, ['final']);
+});
+
+test('a partially written schedule claim is never released or sent twice', async () => {
+    let time = Date.parse('2026-10-18T19:00:00Z');
+    let attempts = 0;
+    let sends = 0;
+    const scheduler = createScheduler({
+        schedule, guildId: config.guildId, isReady: () => true, now: () => new Date(time),
+        claim: async () => {
+            if (++attempts === 1) throw new Error('Sync failed after exclusive creation');
+            return false;
+        },
+        prepare: async () => async () => { sends++; },
+        onError: () => {},
+    });
+    for (let i = 0; i < 4; i++) {
+        await scheduler.tick();
+        time += 30_000;
+    }
+    assert.equal(attempts, 2);
+    assert.equal(sends, 0);
 });

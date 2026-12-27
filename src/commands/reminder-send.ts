@@ -1,4 +1,5 @@
 /** Manual delivery after central authorization; the guild lock only prevents concurrent sends. */
+import { logError } from '../errors.js';
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { loadReminderConfig } from '../config.js';
 import { addReminderReactions } from '../reminders/reactions.js';
@@ -56,14 +57,14 @@ export const reminderSend = {
             try {
                 message = await sendReminder(interaction.client, config, kind);
             } catch (error) {
-                console.error('Reminder delivery failed:', error);
+                logError('Reminder delivery failed', error);
                 await interaction.editReply('Could not confirm reminder delivery. Voting must be within its scheduled window. Use /reminder-check to verify the leader roster, or /reminder-send test:true for a preview.');
                 return;
             }
             // Keep confirmation failures separate: delivery has already succeeded.
             await interaction.editReply({ content: `Leader DMs: ${message.sent} sent, ${message.skipped} already attempted this cycle, ${message.optedOut} opted out, ${message.suppressed} skipped because they voted or snoozed, ${message.failed.length} failed or uncertain. ${message.controlsFailed.length} delivered DMs had reaction setup problems. Failed attempts are not retried automatically.${(message.failed.length || message.controlsFailed.length) ? " Check the server logs for recipient IDs." : ""}`, allowedMentions: { parse: [] } });
         } catch (error) {
-            console.error('Manual reminder command failed:', error);
+            logError('Manual reminder command failed', error);
             await interaction.editReply('The command could not finish. Check server logs and DM delivery results before retrying and run /reminder-check to verify configuration.');
         } finally {
             activeGuilds.delete(guildId);

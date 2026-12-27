@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { setImmediate } from 'node:timers/promises';
 import { test } from 'node:test';
-import { Events, type Interaction } from 'discord.js';
+import { Events, type ChatInputCommandInteraction, type Interaction } from 'discord.js';
 import { commands } from '../src/commands/index.js';
 import { createBot } from '../src/bot.js';
 import { loadBotConfig, loadDeploymentConfig } from '../src/config.js';
@@ -29,7 +29,7 @@ test('command dispatch replies, ignores unrelated interactions, and survives a r
     const client = createBot({ guildId: environment.GUILD_ID, adminRoleId: environment.ADMIN_ROLE_ID });
     const errors = context.mock.method(console, 'error', () => {});
     const replies: string[] = [];
-    context.mock.method(commands[0]!, 'execute', async interaction => { await interaction.reply('Test response'); });
+    context.mock.method(commands[0]!, 'execute', async (interaction: ChatInputCommandInteraction) => { await interaction.reply('Test response'); });
     const interaction = {
         isChatInputCommand: () => true,
         commandName: 'status',
@@ -82,6 +82,7 @@ test('registration and login failures produce a nonzero exit without network acc
             timeout: 5000,
         });
         assert.equal(result.status, 1, result.stderr);
-        assert.match(result.stderr, /Simulated failure/);
+        assert.match(result.stderr, /(?:Bot startup|Command registration) failed: Unknown error/);
+        assert.doesNotMatch(result.stderr, /Simulated failure/);
     }
 });

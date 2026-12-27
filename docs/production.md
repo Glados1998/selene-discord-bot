@@ -63,7 +63,11 @@ For a host without containers, use Node.js 22.18 or later, run `npm ci`, `npm te
 - Retain the persistent volume when updating; do not run `docker compose down -v` unless intentionally deleting delivery history.
 - For updates, build the image, register commands if definitions changed, then run `docker compose up -d`. Preserve the environment and volume.
 
-Delivery claims prevent repeat attempts, but a failed/uncertain delivery is not retried automatically. Review DM delivery logs before a manual fallback; recipients already attempted for the opening reminder are skipped. Hosts and storage do not automatically migrate from the development machine.
+Roster lookup failures retry within the one-hour catch-up window, with delays increasing from 30 seconds to five minutes. Once the scheduled run is claimed, delivery is never replayed automatically. A single unreadable leader record or failed recipient claim leaves the rest of the roster eligible. Check the delivery summary and the affected recipient IDs, resolve storage problems, then use `/reminder-send` with the matching kind if needed. Existing recipient claims prevent repeat attempts, including uncertain deliveries.
+
+Error logs include operation context, numeric Discord and HTTP codes where available, and selected system error codes. Discord request bodies, URLs, raw exception messages and stacks are omitted. Treat logs as private because they can still contain recipient and message IDs.
+
+Hosts and storage do not automatically migrate from the development machine.
 
 ## DM rollout verification
 

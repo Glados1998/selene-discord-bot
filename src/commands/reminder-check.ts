@@ -1,4 +1,5 @@
 /** Private setup diagnostics; invoked only after the central admin-role check. */
+import { describeError, logError } from '../errors.js';
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { loadReminderConfig, loadScheduleConfig } from '../config.js';
 import { reactionStore } from '../reminders/reaction-store.js';
@@ -31,9 +32,9 @@ export const reminderCheck = {
                 allowedMentions: { parse: [] },
             });
         } catch (error) {
-            console.error('Reminder configuration check failed:', error);
+            logError('Reminder configuration check failed', error);
             await interaction.editReply({
-                content: `Reminder target is not ready: ${error instanceof Error ? error.message : 'Unknown error'}`,
+                content: `Reminder target is not ready: ${describeError(error)}`,
                 allowedMentions: { parse: [] },
             });
         }

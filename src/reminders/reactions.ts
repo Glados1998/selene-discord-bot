@@ -1,4 +1,5 @@
 import type { Message, MessageReaction, PartialMessageReaction, User, PartialUser } from 'discord.js';
+import { logError } from '../errors.js';
 import { votingWindow } from './schedule.js';
 import { reactionStore, type ReactionStore, type ReminderMessage, type ReminderChoice } from './reaction-store.js';
 
@@ -36,7 +37,28 @@ export async function handleReminderReaction(
         }
         // Each preview has its own persistent selection, isolated from real cycle choices.
         const scope = binding.test ? `preview-${guildId}-${reaction.message.id}` : guildId;
-        const active = await store.activeChoice(scope, user.id, binding.opens);
+        let active;
+        try {
+            active = await store.activeChoice(scope, user.id, binding.opens);
+        } catch (error) {
+            logError(`Could not read reminder choice for ${user.id}`, error);
+            await reply('I couldn’t check your saved choice. Nothing was changed. Please contact an admin.');
+            return;
+        }
+        // Check the persistent setting under the same lock, after the cycle change succeeds.
+        const reminderStatus = async () => {
+            try {
+                if (!await store.remindersEnabled(guildId, user.id)) {
+                    return 'Your reminder DMs are still off. Use `/reminders on` in the server to turn them back on.';
+                }
+            } catch (error) {
+                logError(`Could not check reminder preference for ${user.id}`, error);
+                return 'I couldn’t verify your DM setting. Check `/reminders status` in the server.';
+            }
+            return action === 'remove'
+                ? 'You’re eligible for any remaining scheduled reminders. Past reminders won’t be resent.'
+                : 'Reminders resume next cycle.';
+        };
         const prefix = binding.test ? 'Test: ' : '';
         const label = (value: ReminderChoice) => value === 'voted' ? '✅ “I voted”' : '💤 “Snooze this cycle”';
         const originalMessage = active?.messageId
@@ -53,7 +75,7 @@ export async function handleReminderReaction(
             }
             await reply(binding.test
                 ? `Test: ${label(choice)} cleared. You can now choose the other reaction. Your real reminder settings are unchanged.`
-                : `${label(choice)} cleared for this cycle. You can now choose the other reaction. You’re eligible for any remaining scheduled reminders unless you choose again. A reminder whose scheduled time has passed will not be resent.`);
+                : `${label(choice)} cleared for this cycle. You can now choose the other reaction. ${await reminderStatus()}`);
             return;
         }
         if (active && active.choice !== choice) {
@@ -76,9 +98,10 @@ export async function handleReminderReaction(
                 : '💤 Test confirmed: your snooze reaction works. On a real reminder, this would silence reminders for that cycle. Your real reminder settings are unchanged.');
             return;
         }
-        await reply(choice === 'voted'
-            ? '✅ Thanks! I’ve recorded that you voted this cycle. You won’t receive any more reminders for this cycle, including Monday’s final reminder. Reminders resume next cycle.'
-            : '💤 Reminders snoozed for this cycle. You won’t receive any more reminders for this cycle, including Monday’s final reminder. Reminders resume next cycle.');
+        const confirmation = choice === 'voted'
+            ? '✅ Thanks! I’ve recorded that you voted this cycle.'
+            : '💤 Reminders snoozed for this cycle.';
+        await reply(`${confirmation} You won’t receive any more reminders this cycle. ${await reminderStatus()}`);
     });
 }
 

@@ -1,4 +1,5 @@
 /** Explicit registration only: replaces this application’s guild commands; never starts the bot. */
+import { logError } from './errors.js';
 import 'dotenv/config';
 import { REST, Routes } from 'discord.js';
 import { commands } from './commands/index.js';
@@ -16,6 +17,6 @@ async function deploy(): Promise<void> {
 }
 
 deploy().catch(error => {
-    console.error('Command registration failed:', error);
+    logError('Command registration failed', error);
     process.exitCode = 1;
 });

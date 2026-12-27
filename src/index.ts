@@ -1,4 +1,5 @@
 /** Process entry point: validate configuration, connect, start scheduling, and drain on shutdown. */
+import { logError } from './errors.js';
 import 'dotenv/config';
 import { createBot } from './bot.js';
 import { loadBotConfig, loadScheduleConfig, loadCommandAccessConfig } from './config.js';
@@ -6,7 +7,7 @@ import { Events } from 'discord.js';
 import { DeliveryStore } from './reminders/delivery-store.js';
 import { createScheduler } from './reminders/scheduler.js';
 import { createCycleCleanup } from './reminders/cleanup.js';
-import { sendReminder } from './reminders/send.js';
+import { prepareReminder } from './reminders/send.js';
 
 async function main(): Promise<void> {
     const config = loadBotConfig();
@@ -19,7 +20,7 @@ async function main(): Promise<void> {
         guildId: access.guildId,
         cleanup: createCycleCleanup(client, access.guildId),
         claim: key => store.claim(key),
-        send: kind => sendReminder(client, schedule!, kind),
+        prepare: (kind, now) => prepareReminder(client, schedule!, kind, now, store),
         isReady: () => client.isReady(),
     });
     client.once(Events.ClientReady, () => {
@@ -39,7 +40,7 @@ async function main(): Promise<void> {
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         process.once(signal, () => {
             void shutdown().catch(error => {
-                console.error('Failed to shut down the bot:', error);
+                logError('Failed to shut down the bot', error);
                 process.exitCode = 1;
             });
         });
@@ -54,6 +55,6 @@ async function main(): Promise<void> {
 }
 
 main().catch(error => {
-    console.error('Bot startup failed:', error);
+    logError('Bot startup failed', error);
     process.exitCode = 1;
 });

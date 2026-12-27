@@ -162,7 +162,7 @@ test('client accepts uncached DM reactions after a restart', async () => {
     try {
         assert.ok(client.options.intents.has(GatewayIntentBits.DirectMessageReactions));
         for (const partial of [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User]) {
-            assert.ok(client.options.partials.includes(partial));
+            assert.ok(client.options.partials?.includes(partial));
         }
     } finally { await client.destroy(); }
 });
@@ -290,4 +290,45 @@ test('acknowledgements are tracked for cleanup but cannot accept voting reaction
     await react(replyReaction, store);
     assert.equal(replyReaction.replies.length, 0);
     assert.equal(await store.choice(config.guildId, 'leader', opens.getTime()), 'voted');
+});
+
+for (const emoji of ['✅', '💤']) {
+    test(`${emoji} replies respect opt-out on both selection and removal`, async context => {
+        const { store } = await setup(context);
+        await store.bind('message-1', binding);
+        await store.setRemindersEnabled(config.guildId, 'leader', false);
+        const e = event(emoji);
+        await react(e, store);
+        assert.equal(await store.choice(config.guildId, 'leader', binding.opens), emoji === '✅' ? 'voted' : 'snoozed');
+        await remove(e, store);
+        assert.equal(await store.choice(config.guildId, 'leader', binding.opens), undefined);
+        assert.equal(await store.remindersEnabled(config.guildId, 'leader'), false);
+        assert.equal(e.replies.length, 2);
+        for (const { content } of e.replies) {
+            assert.match(content, /still off.*reminders on/);
+            assert.doesNotMatch(content, /resume next cycle|eligible/);
+        }
+        await store.setRemindersEnabled(config.guildId, 'leader', true);
+        await react(e, store);
+        assert.match(e.replies.at(-1)!.content, /resume next cycle/);
+        await store.setRemindersEnabled(config.guildId, 'leader', false);
+        await remove(e, store);
+        assert.match(e.replies.at(-1)!.content, /still off/);
+    });
+}
+
+test('unreadable preferences do not undo a choice or promise future DMs', async context => {
+    const { store } = await setup(context);
+    await store.bind('message-1', binding);
+    context.mock.method(store, 'remindersEnabled', async () => { throw new Error('unreadable'); });
+    const e = event();
+    await react(e, store);
+    assert.equal(await store.choice(config.guildId, 'leader', binding.opens), 'voted');
+    await remove(e, store);
+    assert.equal(await store.choice(config.guildId, 'leader', binding.opens), undefined);
+    assert.equal(e.replies.length, 2);
+    for (const { content } of e.replies) {
+        assert.match(content, /reminders status/);
+        assert.doesNotMatch(content, /resume next cycle|eligible/);
+    }
 });

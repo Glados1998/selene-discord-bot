@@ -1,4 +1,5 @@
 /** One local, accelerated exercise. This entry point never dispatches guild commands. */
+import { DiagnosticError, logError } from './errors.js';
 import 'dotenv/config';
 import { once } from 'node:events';
 import { mkdir, mkdtemp } from 'node:fs/promises';
@@ -22,7 +23,7 @@ async function run() {
     const { adminRoleId } = loadCommandAccessConfig();
     const { roleId } = loadReminderConfig();
     if (clientId !== testApp || guildId !== testGuild || loadScheduleConfig() || process.env.NODE_ENV === 'production') {
-        throw new Error('Use the dedicated test application and guild with automatic reminders disabled.');
+        throw new DiagnosticError('Use the dedicated test application and guild with automatic reminders disabled.');
     }
     const client = new Client({
         intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.DirectMessageReactions],
@@ -32,17 +33,17 @@ async function run() {
     const stop = () => abort.abort();
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
-    client.on(Events.Error, () => console.error('Test client connection error.'));
+    client.on(Events.Error, error => logError('Test client connection failed', error));
     try {
         await Promise.all([once(client, Events.ClientReady, { signal: AbortSignal.timeout(30_000) }), client.login(token)]);
-        if (!client.isReady() || client.user.id !== testApp) throw new Error('Unexpected bot identity.');
+        if (!client.isReady() || client.user.id !== testApp) throw new DiagnosticError('Unexpected bot identity.');
         const application = await client.application.fetch();
         const owner = application.owner;
-        if (!owner || !('username' in owner)) throw new Error('Expected an individually owned test bot.');
+        if (!owner || !('username' in owner)) throw new DiagnosticError('Expected an individually owned test bot.');
         const guild = await client.guilds.fetch(guildId);
         const tester = await guild.members.fetch({ user: owner.id, force: true });
         if (tester.user.bot || !tester.roles.cache.has(adminRoleId) || !tester.roles.cache.has(roleId) || roleId === guildId) {
-            throw new Error('Test bot owner must hold the admin and leader roles.');
+            throw new DiagnosticError('Test bot owner must hold the admin and leader roles.');
         }
 
         await mkdir('data/simulations', { recursive: true });
@@ -69,7 +70,7 @@ async function run() {
                         if (!binding || binding.reactable === false) return;
                         reactions++;
                         console.log('Reaction', action, reaction.emoji.name, 'saved choice', await messages.choice(guildId, tester.id, window.opens.getTime()) ?? 'none');
-                    }).catch(() => { errors++; console.error('Reaction processing failed.'); });
+                    }).catch(error => { errors++; logError('Reaction processing failed', error); });
                 pending.add(task);
                 void task.finally(() => pending.delete(task));
             };
@@ -90,9 +91,9 @@ async function run() {
         const scheduler = createScheduler({
             guildId, schedule: { mondayTime }, isReady: () => client.isReady(),
             now: () => simulatedNow, claim: key => deliveries.claim(key),
-            send: async kind => {
+            prepare: async kind => async () => {
                 const result = await deliverLeaderDMs([tester], guildId, kind, simulatedNow, deliveries, messages, render);
-                if (result.failed.length || result.controlsFailed.length) throw new Error('Test DM or reaction setup failed.');
+                if (result.failed.length || result.controlsFailed.length) throw new DiagnosticError('Test DM or reaction setup failed.');
                 if (kind === 'voting-open') openingSent = result.sent === 1;
                 else finalChecked = result.sent + result.suppressed === 1;
             },
@@ -105,12 +106,12 @@ async function run() {
         try {
             abort.signal.throwIfAborted();
             await scheduler.tick();
-            if (!openingSent) throw new Error('Opening was not delivered.');
+            if (!openingSent) throw new DiagnosticError('Opening was not delivered.');
             console.log('Opening DM sent. Final check in 90 seconds, cleanup in 135 seconds.');
             await waitUntil(checkAt);
             simulatedNow = final;
             await scheduler.tick();
-            if (!finalChecked) throw new Error('Final reminder check did not run.');
+            if (!finalChecked) throw new DiagnosticError('Final reminder check did not run.');
             console.log('Final check complete. Closing in 45 seconds.');
             await waitUntil(closeAt);
         } finally {
@@ -131,7 +132,7 @@ async function run() {
                 }
             }
             console.log('Discord confirmed removed', gone, 'of', ids.length, 'reaction events', reactions, 'errors', errors);
-            if (gone !== ids.length || result.failed.length || errors) throw new Error('Incomplete exercise. Inspect the isolated run records.');
+            if (gone !== ids.length || result.failed.length || errors) throw new DiagnosticError('Incomplete exercise. Inspect the isolated run records.');
         }
     } finally {
         await client.destroy();
@@ -139,7 +140,6 @@ async function run() {
 }
 
 run().catch(error => {
-    // Discord errors can contain credential-bearing request URLs. Only log safe diagnostics.
-    console.error('Cycle simulation stopped.', error?.code ?? error?.name, error?.constructor === Error ? error.message : '');
+    logError('Cycle simulation stopped', error);
     process.exitCode = 1;
 });

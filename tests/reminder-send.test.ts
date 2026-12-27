@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ReactionStore } from '../src/reminders/reaction-store.js';
@@ -42,7 +42,8 @@ test('manual sends reject outside the window, including exact closing, before ro
 test('storage failure prevents sending and concurrent calls claim each recipient once', async context => {
     const sendReminder = await setup(context);
     const f = fixture();
-    await assert.rejects(sendReminder(f.client, config, 'voting-open', now, { claim: async () => { throw new Error('disk'); } }), /disk/);
+    const result = await sendReminder(f.client, config, 'voting-open', now, { claim: async () => { throw new Error('disk'); } });
+    assert.deepEqual(result.failed, ['leader', 'blocked']);
     assert.equal(f.payloads.length, 0);
     const claims = store();
     await Promise.all([sendReminder(f.client, config, 'voting-open', now, claims), sendReminder(f.client, config, 'voting-open', now, claims)]);
@@ -71,4 +72,33 @@ test('test option sends only to invoking admin without resolving recipients', as
             if (original[key] === undefined) delete process.env[key]; else process.env[key] = original[key];
         }
     }
+});
+
+test('a corrupt selection or failed claim skips only that leader and preserves other claims', async context => {
+    const directory = await mkdtemp(join(tmpdir(), 'selene-isolation-'));
+    context.after(() => rm(directory, { recursive: true, force: true }));
+    const settings = new ReactionStore(directory);
+    const claims = store();
+    const roster = fixture();
+    const leader = roster.members.get('leader')!;
+    roster.members.delete('blocked');
+    roster.members.set('second', { ...leader, id: 'second' });
+    roster.members.set('third', { ...leader, id: 'third' });
+    await settings.saveChoice(config.guildId, 'leader', now.getTime(), 'snoozed');
+    const path = join(directory, 'selections', `${config.guildId}-leader-${now.getTime()}.json`);
+    await writeFile(path, '{invalid');
+    const broken = {
+        claim: async (key: string) => {
+            if (key.endsWith('-second')) throw new Error('disk');
+            return claims.claim(key);
+        },
+    };
+    const result = await deliverReminder(roster.client, config, 'final', now, broken, settings);
+    assert.deepEqual(result.failed, ['leader', 'second']);
+    assert.equal(result.sent, 1);
+    assert.equal(roster.payloads.length, 1);
+    await settings.clearChoice(config.guildId, 'leader', now.getTime());
+    const next = await deliverReminder(roster.client, config, 'final', now, claims, settings);
+    assert.equal(next.sent, 2);
+    assert.equal(next.skipped, 1);
 });

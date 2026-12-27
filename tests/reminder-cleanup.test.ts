@@ -132,7 +132,7 @@ test('scheduler cleans before sending, remains serial, and cleans with reminders
     const options = {
         guildId, isReady: () => ready, now: () => opening,
         cleanup: async () => { order.push('cleanup'); },
-        claim: async () => true, send: async () => { order.push('send'); },
+        claim: async () => true, prepare: async () => async () => { order.push('send'); },
     };
     const scheduler = createScheduler({ ...options, schedule: { mondayTime: '20:00' } });
     await scheduler.tick(); assert.deepEqual(order, []);
@@ -149,7 +149,7 @@ test('cleanup failure cannot prevent the new opening reminder', async () => {
     const scheduler = createScheduler({
         schedule: { mondayTime: '20:00' }, guildId, now: () => opening, isReady: () => true,
         cleanup: async () => { throw new Error('storage unavailable'); },
-        claim: async () => true, send: async () => { sent++; }, onError: () => { errors++; },
+        claim: async () => true, prepare: async () => async () => { sent++; }, onError: () => { errors++; },
     });
     await scheduler.tick(); await scheduler.stop();
     assert.equal(sent, 1); assert.equal(errors, 1);

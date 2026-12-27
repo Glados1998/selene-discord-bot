@@ -1,4 +1,5 @@
 /** Shared manual/scheduled delivery. Text is conditional because game outcomes are not queried. */
+import { DiagnosticError, logError } from '../errors.js';
 import { escapeMarkdown, type Client, type GuildMember } from 'discord.js';
 import { resolveReminderTarget, type ReminderConfig } from './target.js';
 import { displayTime, votingWindow, type ScheduledReminderKind } from './schedule.js';
@@ -27,12 +28,21 @@ export async function sendReminder(
     now: Date = new Date(), store: Pick<DeliveryStore, 'claim'> = deliveryStore,
     preferences: ReactionStore = reactionStore,
 ) {
+    const deliver = await prepareReminder(client, config, kind, now, store, preferences);
+    return deliver();
+}
+
+/** Read-only preparation. The scheduler can safely repeat this step before claiming a slot. */
+export async function prepareReminder(
+    client: Client, config: ReminderConfig, kind: ScheduledReminderKind, now: Date,
+    store: Pick<DeliveryStore, 'claim'>, preferences: ReactionStore = reactionStore,
+) {
     const window = votingWindow(now);
     if (now < window.opens || now >= window.closes) {
-        throw new Error('Voting is outside the scheduled window. Use /reminder-send test:true for a private preview.');
+        throw new DiagnosticError('Voting is outside the scheduled window. Use /reminder-send test:true for a private preview.');
     }
     const { leaders } = await resolveReminderTarget(client, config);
-    return deliverLeaderDMs(leaders.values(), config.guildId, kind, now, store, preferences);
+    return () => deliverLeaderDMs(leaders.values(), config.guildId, kind, now, store, preferences);
 }
 
 /** Shared after roster resolution so an isolated exercise can target just its verified tester. */
@@ -50,23 +60,25 @@ export async function deliverLeaderDMs(
                     result.optedOut++;
                     return;
                 }
-            } catch {
-                // An unreadable preference must never silently re-enable delivery.
+                if (await preferences.choice(guildId, member.id, window.opens.getTime())) {
+                    result.suppressed++;
+                    return;
+                }
+                const key = `${guildId}-dm-${window.opens.getTime()}-${kind}-${member.id}`;
+                if (!await store.claim(key)) { result.skipped++; return; }
+            } catch (error) {
+                // Fail closed for this leader only. A partial claim must never be removed.
+                logError(`Could not verify reminder state for ${member.id}`, error);
                 result.failed.push(member.id);
                 return;
             }
-            if (await preferences.choice(guildId, member.id, window.opens.getTime())) {
-                result.suppressed++;
-                return;
-            }
-            const key = `${guildId}-dm-${window.opens.getTime()}-${kind}-${member.id}`;
-            if (!await store.claim(key)) { result.skipped++; return; }
             let message;
             try {
                 message = await member.send(render(member.displayName, kind, now));
                 result.sent++;
-            } catch {
+            } catch (error) {
                 // A rejected or uncertain send remains claimed to avoid duplicate DMs.
+                logError(`Could not confirm reminder DM for ${member.id}`, error);
                 result.failed.push(member.id);
                 return;
             }
@@ -75,8 +87,9 @@ export async function deliverLeaderDMs(
                     guildId, userId: member.id, channelId: message.channelId,
                     opens: window.opens.getTime(), closes: window.closes.getTime(), test: false,
                 }, preferences);
-            } catch {
+            } catch (error) {
                 // The DM was delivered: report setup failure separately, never resend it.
+                logError(`Could not set up reminder reactions for ${member.id}`, error);
                 result.controlsFailed.push(member.id);
             }
         });
