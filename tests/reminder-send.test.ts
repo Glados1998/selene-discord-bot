@@ -22,8 +22,8 @@ function store() {
 test('personal DMs isolate failures and deduplicate manual/scheduled sends across a cycle', async context => {
     const sendReminder = await setup(context);
     const f = fixture(); const claims = store();
-    assert.deepEqual(await sendReminder(f.client, config, 'voting-open', now, claims), { sent: 1, skipped: 0, suppressed: 0, failed: ['blocked'], controlsFailed: [] });
-    assert.deepEqual(await sendReminder(f.client, config, 'voting-open', now, claims), { sent: 0, skipped: 2, suppressed: 0, failed: [], controlsFailed: [] });
+    assert.deepEqual(await sendReminder(f.client, config, 'voting-open', now, claims), { sent: 1, skipped: 0, suppressed: 0, optedOut: 0, failed: ['blocked'], controlsFailed: [] });
+    assert.deepEqual(await sendReminder(f.client, config, 'voting-open', now, claims), { sent: 0, skipped: 2, suppressed: 0, optedOut: 0, failed: [], controlsFailed: [] });
     assert.equal(f.payloads.length, 2);
     assert.match(f.payloads[0]!.payload.content, /Hello Duke \\?\*/);
     assert.deepEqual(f.payloads[0]!.payload.allowedMentions, { parse: [], roles: [], users: [], repliedUser: false });

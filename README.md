@@ -2,7 +2,7 @@
 
 Selene will remind members of **Selene - Atreides** with the **guild leader** role to vote on Landsraad decrees in **Dune: Awakening**.
 
-The bot provides public `/schedule` and `/info` commands, an administrator-only `/status`, an administrator setup check (`/reminder-check`), and manual reminder delivery (`/reminder-send`). Automatic weekly reminders use Europe/Amsterdam time and persistent delivery claims to prevent repeats after restarts.
+Guild leaders can manage their own DM settings with `/reminders`. The bot provides public `/schedule` and `/info` commands, an administrator-only `/status`, an administrator setup check (`/reminder-check`), and manual reminder delivery (`/reminder-send`). Automatic weekly reminders use Europe/Amsterdam time and persistent delivery claims to prevent repeats after restarts.
 
 ## Requirements
 
@@ -49,7 +49,7 @@ Register slash commands once before trying `/status`, and repeat when command de
 npm run deploy
 ```
 
-This replaces the application's complete guild command list in `GUILD_ID` with the commands defined in this project. Currently that list contains `/schedule`, `/info`, `/status`, `/reminder-check`, and `/reminder-send`. Registration is separate from bot startup.
+This replaces the application's complete guild command list in `GUILD_ID` with the commands defined in this project. Currently that list contains `/schedule`, `/info`, `/reminders`, `/status`, `/reminder-check`, and `/reminder-send`. Registration is separate from bot startup.
 
 After starting the bot, look for `Logged in as ...`, then invoke `/status` in the configured server. The private response reports connection readiness, uptime, latency, configured schedule, reminder permissions, and storage writability. It does not send a reminder or prove message delivery. Stop with Ctrl+C; SIGINT and SIGTERM close the Discord client.
 
@@ -76,9 +76,19 @@ With Discord Developer Mode enabled, copy the ID of the **guild leader** role. T
 
 Run `npm run deploy` to register the new command, then restart development mode or run `npm run build` and `npm start`. Run `/reminder-check` as a member with the configured **admin role** in the configured server.
 
-The check validates the role and fetches all members to count human leaders. It does not send DMs or prove their privacy settings allow delivery. No channel permissions or role mention permissions are required for DM delivery.
+The check validates the role and fetches all members to count human leaders and report how many have enabled or disabled DMs. It does not send DMs or prove their privacy settings allow delivery. No channel permissions or role mention permissions are required for DM delivery.
 
 With scheduling disabled, reminder configuration is validated when this command runs, so `/status` remains available while setup is incomplete. Enabling scheduling makes reminder configuration required at startup. The reusable target resolver lives in `src/reminders/target.ts` and is also used by manual and scheduled delivery.
+
+## Manage your reminder DMs
+
+Run these commands in the configured server with the guild leader role. Only you can see your response.
+
+- `/reminders status` shows your current setting and whether a vote or snooze is suppressing this cycle’s reminders.
+- `/reminders off` stops both opening and final DMs, including manual sends, until you turn them on again.
+- `/reminders on` resumes eligible reminders. It keeps existing votes, snoozes and delivery history intact.
+
+DMs are on by default. For a one-cycle pause, react with 💤 instead. Each leader controls only their own setting. Preferences persist under `data/reminder-reactions/preferences/` across restarts and Tuesday cleanup. A DM already being sent may still arrive. Explicit admin previews and the isolated test simulation remain available.
 
 ## Send a manual reminder
 
@@ -86,7 +96,7 @@ Register the updated command list with `npm run deploy`, then restart the bot (r
 
 `/reminder-send test:true` sends a clearly labelled opening-message preview only to the invoking admin, even outside voting hours. It does not fetch the leader roster or record a delivery claim. Use this first to check the wording and your DM privacy settings. Preview the second message with `/reminder-send kind:final test:true`; use `kind:voting-open` for the opening message (the default). The same `kind` option selects real manual delivery during the voting window. Re-register commands with `npm run deploy` to expose this option.
 
-`/reminder-send` sends a personal DM to every human member with `GUILD_LEADER_ROLE_ID`, using their server display name. It works only during the scheduled Sunday 21:00–Tuesday 06:00 voting window. It sends no channel messages or role pings. The private response reports sent, already-attempted, voted/snoozed, and failed/uncertain counts; logs identify failed recipients.
+`/reminder-send` sends a personal DM to each eligible human member with `GUILD_LEADER_ROLE_ID` who has reminders enabled, using their server display name. It works only during the scheduled Sunday 21:00–Tuesday 06:00 voting window. It sends no channel messages or role pings. The private response reports sent, already-attempted, opted-out, voted/snoozed, and failed/uncertain counts; logs identify failed recipients.
 
 Manual and automatic reminders of the same kind share a persistent per-recipient, per-cycle claim. Repeated commands skip previous attempts; opening and closing-soon reminders have separate claims. Blocked DMs do not stop delivery to other leaders. Failed or uncertain attempts remain claimed and are not retried, because Discord might have accepted the message. The bot records self-reported votes through reactions; it does not verify votes or query the game outcome.
 
@@ -147,7 +157,7 @@ REMINDERS_ENABLED=true
 MONDAY_REMINDER_TIME=20:00
 ```
 
-The example environment file leaves automatic sending disabled for new installations. In this project's local `.env`, the agreed schedule has been enabled. Rebuild and restart the bot to load changes, or restart `npm run dev` after editing `.env`. `/reminder-check` displays the configured schedule. No new command registration is needed for scheduling if the current commands are already registered.
+The example environment file leaves automatic sending disabled for new installations. Rebuild and restart the bot to load changes, or restart `npm run dev` after editing `.env`. `/reminder-check` displays the configured schedule. No new command registration is needed for scheduling if the current commands are already registered.
 
 The bot must remain running on a machine with network access. Scheduling runs inside this bot, checks every 30 seconds, and waits for a ready Discord connection. A restart can catch up for up to one hour after the scheduled time; older reminders are skipped. This does not create an operating-system service or keep a sleeping computer awake.
 
@@ -161,6 +171,6 @@ The public `/schedule` and `/info` commands are available to all members of `GUI
 
 The administrator commands `/status`, `/reminder-check`, and `/reminder-send` require membership in the exact role identified by `ADMIN_ROLE_ID` in `GUILD_ID`. Discord Administrator permission alone is not sufficient. Set this required variable before restarting the updated bot; there is no fallback to a role name or a broader permission.
 
-Run `npm run deploy` after this permissions change. In Discord's server integration settings, allow the admin role to use the administrator commands. Ensure server integration permissions allow everyone to use `/schedule` and `/info`. Discord's defaults restrict visibility, and the bot enforces role membership again when a command is invoked.
+Run `npm run deploy` after this permissions change. In Discord's server integration settings, allow the admin role to use the administrator commands. Allow the guild leader role to use `/reminders`. Ensure server integration permissions allow everyone to use `/schedule` and `/info`. Discord's defaults restrict visibility, and the bot enforces role membership again when a command is invoked.
 
 See [the production deployment guide](docs/production.md) for installation into Selene - Atreides, hosting configuration, persistent storage, and rollout verification.

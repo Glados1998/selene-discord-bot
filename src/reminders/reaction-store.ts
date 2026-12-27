@@ -1,4 +1,4 @@
-/** Durable message ownership and cycle-scoped choices. Run one bot process per data directory. */
+/** Durable DM preferences, message ownership and cycle choices. Run one bot process per data directory. */
 import { mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -46,6 +46,23 @@ export class ReactionStore {
             finally { await file.close(); }
             await rename(temporary, target);
         } finally { await rm(temporary, { force: true }); }
+    }
+
+    // No cycle in this key. Existing leaders keep receiving DMs until they opt out.
+    async remindersEnabled(guildId: string, userId: string): Promise<boolean> {
+        const key = safeKey(`${guildId}-${userId}`);
+        try {
+            const value: unknown = JSON.parse(await readFile(join(this.directory, 'preferences', `${key}.json`), 'utf8'));
+            if (typeof value !== 'boolean') throw new Error('Invalid reminder preference.');
+            return value;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+            throw error;
+        }
+    }
+
+    async setRemindersEnabled(guildId: string, userId: string, enabled: boolean): Promise<void> {
+        await this.writeRecord('preferences', `${guildId}-${userId}`, enabled);
     }
 
     async bind(messageId: string, binding: ReminderMessage): Promise<void> {

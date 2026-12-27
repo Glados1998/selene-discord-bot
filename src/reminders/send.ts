@@ -16,7 +16,7 @@ const messages = {
 export function buildReminderMessage(displayName: string, kind: ScheduledReminderKind = 'voting-open', now: Date = new Date()) {
     const window = votingWindow(now);
     return {
-        content: `Hello ${escapeMarkdown(displayName)},\n\n${messages[kind]}\n\nVoting closes: ${displayTime(window.closes)}\n\n${reactionInstructions}`,
+        content: `Hello ${escapeMarkdown(displayName)},\n\n${messages[kind]}\n\nVoting closes: ${displayTime(window.closes)}\n\n${reactionInstructions}\n\nManage future DMs with \`/reminders\` in the server.`,
         // Names cannot trigger mentions.
         allowedMentions: { parse: [] as [], roles: [], users: [], repliedUser: false },
     };
@@ -42,9 +42,19 @@ export async function deliverLeaderDMs(
     render = buildReminderMessage,
 ) {
     const window = votingWindow(now);
-    const result = { sent: 0, skipped: 0, suppressed: 0, failed: [] as string[], controlsFailed: [] as string[] };
+    const result = { sent: 0, skipped: 0, suppressed: 0, optedOut: 0, failed: [] as string[], controlsFailed: [] as string[] };
     for (const member of leaders) {
         await preferences.withRecipient(guildId, member.id, async () => {
+            try {
+                if (!await preferences.remindersEnabled(guildId, member.id)) {
+                    result.optedOut++;
+                    return;
+                }
+            } catch {
+                // An unreadable preference must never silently re-enable delivery.
+                result.failed.push(member.id);
+                return;
+            }
             if (await preferences.choice(guildId, member.id, window.opens.getTime())) {
                 result.suppressed++;
                 return;

@@ -62,5 +62,10 @@ export function loadCommandAccessConfig(env: Environment = process.env) {
     const guildId = snowflake(env, 'GUILD_ID');
     const adminRoleId = snowflake(env, 'ADMIN_ROLE_ID');
     if (adminRoleId === guildId) throw new Error('ADMIN_ROLE_ID must not be the @everyone role.');
-    return { guildId, adminRoleId };
+    // Diagnostics stay available during setup. Missing leader configuration denies leader commands.
+    const leaderRoleId = env.GUILD_LEADER_ROLE_ID?.trim();
+    if (!leaderRoleId || leaderRoleId === guildId || !/^[1-9]\d{16,19}$/.test(leaderRoleId)) {
+        return { guildId, adminRoleId };
+    }
+    return { guildId, adminRoleId, leaderRoleId };
 }

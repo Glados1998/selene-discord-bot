@@ -8,8 +8,8 @@ Production will run on Railway. The supplied Selene - Atreides IDs are saved in 
 2. In the production environment, set `GUILD_ID`, `ADMIN_ROLE_ID`, and `GUILD_LEADER_ROLE_ID` using IDs from Selene - Atreides. The same application/token can be used if this is the intended production bot. Keep the token in the host's secret/environment configuration, not in Git or chat.
 3. Enable Server Members Intent in Developer Portal → Bot so the bot can fetch all guild leaders. DM delivery does not require channel sending or role mention permissions. The bot itself does not require Administrator permission.
 4. Register the commands using the production environment (see commands below).
-5. In Discord's Server Settings → Integrations → this application, explicitly allow the specific admin role to use the bot's commands. Check for per-command overrides. Commands are disabled for ordinary members by default; Discord administrators can see/use commands at the platform level, but the bot independently denies anyone without `ADMIN_ROLE_ID`, including administrators and the server owner.
-6. Restart the bot after setting `ADMIN_ROLE_ID`. All commands are restricted to the configured server. `/status`, `/reminder-check`, and `/reminder-send` also require the exact admin role; `/schedule` and `/info` are public. A missing role ID prevents startup.
+5. In Discord's Server Settings → Integrations → this application, explicitly allow the specific admin role to use the bot's commands. Check for per-command overrides. Admin commands are disabled for ordinary members by default. The bot checks the exact admin role even for administrators and the server owner. Allow guild leaders to use `/reminders` and verify that members without that role cannot change preferences.
+6. Restart the bot after setting `ADMIN_ROLE_ID`. All commands are restricted to the configured server. `/status`, `/reminder-check`, and `/reminder-send` require the exact admin role. `/reminders` requires the guild leader role. `/schedule` and `/info` are public. A missing role ID prevents startup.
 7. Verify `/status` and `/reminder-check` with an admin-role member. Verify members without the admin role can use `/schedule` and `/info` but cannot execute administrator commands. First run `/reminder-send test:true` for a labelled DM only to yourself. `/reminder-send` sends real leader DMs during the voting window.
 
 Discord permission behavior: https://docs.discord.com/developers/interactions/application-commands#permissions
@@ -69,6 +69,10 @@ Delivery claims prevent repeat attempts, but a failed/uncertain delivery is not 
 
 Re-register commands after this change to expose the `test` option. Enable Server Members Intent before restarting. Keep the existing persistent delivery directory. Confirm `/reminder-check` counts the expected human leaders, then run `/reminder-send test:true` and inspect your DM. During the voting window, verify real delivery and that a repeat invocation reports skipped recipients. Check that no channel ping appears and blocked DMs are reported without stopping other deliveries. Local tests do not verify these live Discord behaviors.
 
+
+### Leader DM preferences
+
+Register the updated command list and restart the bot. Have a test leader run `/reminders status` and `/reminders off` in the server. Confirm the private response, the aggregate counts in `/reminder-check` and that the setting persists after restart. Run `/reminders on` to restore DMs. The setting applies to manual and scheduled leader sends across cycles. Admin previews and the isolated simulation are independent. Retain the preferences directory on the persistent volume.
 
 ### Cycle reaction verification
 

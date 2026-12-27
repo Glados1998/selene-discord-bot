@@ -91,3 +91,33 @@ test('public commands allow ordinary members but reject DMs and other servers at
         await client.destroy();
     }
 });
+
+test('only members of the exact guild leader role can use /reminders', async context => {
+    const leaderRoleId = '345678901234567890';
+    const settings = loadCommandAccessConfig({
+        GUILD_ID: access.guildId, ADMIN_ROLE_ID: access.adminRoleId, GUILD_LEADER_ROLE_ID: leaderRoleId,
+    });
+    const client = createBot(settings);
+    try {
+        const command = commands.find(entry => entry.data.name === 'reminders')!;
+        const execute = context.mock.method(command, 'execute', async () => {});
+        for (const overrides of [
+            { member: { roles: [access.adminRoleId] } },
+            { member: { roles: [] } },
+            { member: { roles: [leaderRoleId] }, inGuild: () => false },
+            { member: { roles: [leaderRoleId] }, guildId: 'other' },
+        ]) {
+            const request = interaction({ ...overrides, isChatInputCommand: () => true, commandName: 'reminders' });
+            client.emit(Events.InteractionCreate, request.value as Interaction);
+            await setImmediate();
+            assert.equal(request.replies[0]?.flags, MessageFlags.Ephemeral);
+        }
+        assert.equal(execute.mock.callCount(), 0);
+        for (const roles of [[leaderRoleId], { cache: new Collection([[leaderRoleId, {}]]) }]) {
+            const request = interaction({ member: { roles }, isChatInputCommand: () => true, commandName: 'reminders' });
+            client.emit(Events.InteractionCreate, request.value as Interaction);
+            await setImmediate();
+        }
+        assert.equal(execute.mock.callCount(), 2);
+    } finally { await client.destroy(); }
+});

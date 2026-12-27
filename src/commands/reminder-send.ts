@@ -61,7 +61,7 @@ export const reminderSend = {
                 return;
             }
             // Keep confirmation failures separate: delivery has already succeeded.
-            await interaction.editReply({ content: `Leader DMs: ${message.sent} sent, ${message.skipped} already attempted this cycle, ${message.suppressed} skipped because they voted or snoozed, ${message.failed.length} failed or uncertain. ${message.controlsFailed.length} delivered DMs had reaction setup problems. Failed attempts are not retried automatically.${(message.failed.length || message.controlsFailed.length) ? " Check the server logs for recipient IDs." : ""}`, allowedMentions: { parse: [] } });
+            await interaction.editReply({ content: `Leader DMs: ${message.sent} sent, ${message.skipped} already attempted this cycle, ${message.optedOut} opted out, ${message.suppressed} skipped because they voted or snoozed, ${message.failed.length} failed or uncertain. ${message.controlsFailed.length} delivered DMs had reaction setup problems. Failed attempts are not retried automatically.${(message.failed.length || message.controlsFailed.length) ? " Check the server logs for recipient IDs." : ""}`, allowedMentions: { parse: [] } });
         } catch (error) {
             console.error('Manual reminder command failed:', error);
             await interaction.editReply('The command could not finish. Check server logs and DM delivery results before retrying and run /reminder-check to verify configuration.');
