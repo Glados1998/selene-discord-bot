@@ -6,11 +6,16 @@
   "scripts": {
     "simulate:cycle": "node --import tsx src/simulate-cycle.ts",
     "dev": "tsx watch src/index.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --project tsconfig.check.json",
     "build": "tsc",
     "start": "node dist/index.js",
     "deploy": "tsx src/deploy-commands.ts",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "lint": "eslint src tests eslint.config.js --max-warnings=0",
+    "format": "prettier --write src tests eslint.config.js .prettierrc.json package.json \"tsconfig*.json\" \".github/workflows/*.yml\"",
+    "format:check": "prettier --check src tests eslint.config.js .prettierrc.json package.json \"tsconfig*.json\" \".github/workflows/*.yml\"",
+    "coverage": "node -e \"require('node:fs').mkdirSync('coverage', {recursive:true})\" && node --enable-source-maps --import tsx --experimental-test-coverage --test-coverage-include=\"src/**/*.ts\" --test-coverage-lines=85 --test-coverage-branches=85 --test-coverage-functions=85 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test tests/*.test.ts",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run coverage && npm run build"
   },
   "repository": {
     "type": "git",
@@ -28,7 +33,12 @@
     "dotenv": "^18.0.7"
   },
   "devDependencies": {
+    "@babel/core": "^8.1.9",
+    "@babel/eslint-parser": "^8.1.8",
+    "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.5",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },

@@ -26,15 +26,19 @@ async function setup(context: TestContext) {
 
 async function command(store: ReactionStore, action: string) {
     let reply = '';
-    await reminders.execute({
-        guildId: config.guildId, user: { id: 'leader' },
-        options: { getSubcommand: () => action },
-        deferReply: async (data: unknown) => assert.deepEqual(data, { flags: MessageFlags.Ephemeral }),
-        editReply: async (data: {content: string; allowedMentions: unknown}) => {
-            assert.deepEqual(data.allowedMentions, { parse: [] });
-            reply = data.content;
-        },
-    } as unknown as ChatInputCommandInteraction, store);
+    await reminders.execute(
+        {
+            guildId: config.guildId,
+            user: { id: 'leader' },
+            options: { getSubcommand: () => action },
+            deferReply: async (data: unknown) => assert.deepEqual(data, { flags: MessageFlags.Ephemeral }),
+            editReply: async (data: { content: string; allowedMentions: unknown }) => {
+                assert.deepEqual(data.allowedMentions, { parse: [] });
+                reply = data.content;
+            },
+        } as unknown as ChatInputCommandInteraction,
+        store,
+    );
     return reply;
 }
 
@@ -45,7 +49,11 @@ test('leaders can privately disable both reminders across restarts and cycles, t
     const restarted = new ReactionStore(directory);
     assert.equal(await restarted.remindersEnabled(config.guildId, 'other'), true);
     assert.equal(await restarted.remindersEnabled('another-guild', 'leader'), true);
-    for (const [kind, time] of [['voting-open', sunday], ['final', monday], ['voting-open', nextSunday]] as const) {
+    for (const [kind, time] of [
+        ['voting-open', sunday],
+        ['final', monday],
+        ['voting-open', nextSunday],
+    ] as const) {
         const result = await sendReminder(client, config, kind, time, claims, restarted);
         assert.equal(result.optedOut, 1);
     }
@@ -71,7 +79,9 @@ for (const choice of ['voted', 'snoozed'] as const) {
 
 test('an unreadable setting skips only that recipient and a failed change never reports success', async context => {
     const { store, claims } = await setup(context);
-    context.mock.method(store, 'setRemindersEnabled', async () => { throw new Error('private storage path'); });
+    context.mock.method(store, 'setRemindersEnabled', async () => {
+        throw new Error('private storage path');
+    });
     const reply = await command(store, 'off');
     assert.match(reply, /couldn’t confirm/);
     assert.doesNotMatch(reply, /DMs are off|private storage path/);
@@ -83,5 +93,8 @@ test('an unreadable setting skips only that recipient and a failed change never 
     const result = await sendReminder(roster.client, config, 'voting-open', sunday, claims, store);
     assert.deepEqual(result.failed, ['blocked']);
     assert.equal(result.sent, 1);
-    assert.deepEqual(roster.payloads.map(entry => entry.id), ['leader']);
+    assert.deepEqual(
+        roster.payloads.map(entry => entry.id),
+        ['leader'],
+    );
 });

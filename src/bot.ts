@@ -37,7 +37,7 @@ export function createBot(access: CommandAccessConfig): Client {
         if (!command) return;
 
         try {
-            if (!await authorizeCommand(interaction, access, command.access)) return;
+            if (!(await authorizeCommand(interaction, access, command.access))) return;
             await command.execute(interaction);
         } catch (error) {
             logError(`Command /${interaction.commandName} failed`, error);

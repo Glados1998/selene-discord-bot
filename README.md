@@ -6,7 +6,7 @@ Guild leaders can manage their own DM settings with `/reminders`. The bot provid
 
 ## Requirements
 
-- Node.js 22.18 or later and npm.
+- Node.js 22.18+ on the 22.x line or Node.js 24.11+ and npm. CI runs on Node 22 and 26.
 - A Discord application with a bot installed in your server, authorized with the `bot` and `applications.commands` scopes.
 - Access to a server channel where you can invoke the bot's commands.
 
@@ -35,11 +35,25 @@ Run commands from the project root so dotenv can find `.env`.
 ## Validate and run
 
 ```sh
-npm run typecheck
-npm test
-npm run build
+npm run check
 npm start
 ```
+
+`npm run check` checks formatting, runs ESLint and strict TypeScript checks, runs all offline tests with coverage, then builds the bot. It needs no Discord credentials. Only the application is emitted to `dist/`.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run format` | Apply Prettier to source, tests, tooling configuration and workflow files |
+| `npm run format:check` | Check formatting without editing files |
+| `npm run lint` | Run ESLint with zero warnings allowed |
+| `npm run typecheck` | Check application and test types and unused names without emitting files |
+| `npm test` | Run the offline tests without collecting coverage |
+| `npm run coverage` | Run the tests and print per-file coverage, with an LCOV report in `coverage/lcov.info` |
+| `npm run build` | Compile the application |
+
+Coverage uses Node’s test runner with source maps. Each of line, branch and function coverage must reach 85% across the source files loaded by the tests. The tests exercise the simulation’s startup safeguards. Live delivery still requires the separate test-server exercise.
+
+GitHub Actions runs `npm ci` and `npm run check` on pull requests, pushes to `dev`, `main` and `prod`, and manual runs. Each Node version publishes its own LCOV artifact for 14 days. The workflow has read-only repository access and performs no deployment.
 
 For development, use `npm run dev` to restart automatically when source files change. `npm start` uses compiled files in `dist`, so rebuild after source changes.
 

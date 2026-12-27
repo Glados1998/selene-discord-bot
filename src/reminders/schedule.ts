@@ -7,8 +7,13 @@ export interface ScheduleConfig {
 
 const localClock = new Intl.DateTimeFormat('en-GB', {
     timeZone: REMINDER_TIME_ZONE,
-    weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    weekday: 'short',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
 });
 
 // Give a restarted bot up to one hour to catch up, without sending stale notices.
@@ -19,14 +24,16 @@ export function dueReminders(now: Date, config: ScheduleConfig) {
         { weekday: 'Sun', time: '21:00', kind: 'voting-open' },
         { weekday: 'Mon', time: config.mondayTime, kind: 'final' },
     ];
-    return slots.filter(slot => {
-        const [hour, minute] = slot.time.split(':').map(Number);
-        const elapsed = minuteOfDay - (hour! * 60 + minute!);
-        return parts.weekday === slot.weekday && elapsed >= 0 && elapsed < 60;
-    }).map(slot => ({
-        kind: slot.kind,
-        key: `${parts.year}-${parts.month}-${parts.day}-${slot.kind}`,
-    }));
+    return slots
+        .filter(slot => {
+            const [hour, minute] = slot.time.split(':').map(Number);
+            const elapsed = minuteOfDay - (hour! * 60 + minute!);
+            return parts.weekday === slot.weekday && elapsed >= 0 && elapsed < 60;
+        })
+        .map(slot => ({
+            kind: slot.kind,
+            key: `${parts.year}-${parts.month}-${parts.day}-${slot.kind}`,
+        }));
 }
 
 // Convert an Amsterdam calendar date and clock time to an absolute instant.
@@ -36,8 +43,16 @@ function localInstant(calendar: Date, time: string): Date {
     const target = Date.UTC(calendar.getUTCFullYear(), calendar.getUTCMonth(), calendar.getUTCDate(), hour!, minute!);
     let instant = target;
     for (let attempt = 0; attempt < 3; attempt++) {
-        const parts = Object.fromEntries(localClock.formatToParts(new Date(instant)).map(part => [part.type, part.value]));
-        const displayed = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
+        const parts = Object.fromEntries(
+            localClock.formatToParts(new Date(instant)).map(part => [part.type, part.value]),
+        );
+        const displayed = Date.UTC(
+            Number(parts.year),
+            Number(parts.month) - 1,
+            Number(parts.day),
+            Number(parts.hour),
+            Number(parts.minute),
+        );
         instant += target - displayed;
     }
     return new Date(instant);

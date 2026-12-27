@@ -53,7 +53,7 @@ docker compose up -d
 docker compose logs --tail=100 -f bot
 ```
 
-For a host without containers, use Node.js 22.18 or later, run `npm ci`, `npm test`, `npm run build`, and `npm run deploy`, then run `npm start` under the host's process supervisor with the repository root as its working directory. Preserve the `data/` directory. Keep only one instance running.
+For a host without containers, use Node.js 22.18+ on the 22.x line or Node.js 24.11+, run `npm ci`, `npm run check`, and `npm run deploy`, then run `npm start` under the host's process supervisor with the repository root as its working directory. Preserve the `data/` directory. Keep only one instance running.
 
 ## Verification and updates
 

@@ -2,7 +2,7 @@ FROM node:22-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY tsconfig.json ./
+COPY tsconfig.json tsconfig.check.json ./
 COPY src ./src
 COPY tests ./tests
 RUN npm run typecheck && npm test && npm run build

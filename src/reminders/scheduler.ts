@@ -28,7 +28,11 @@ export function createScheduler(options: SchedulerOptions) {
 
     async function run(): Promise<void> {
         if (!options.isReady()) return;
-        try { await options.cleanup?.(clock()); } catch (error) { report('Scheduled cleanup failed', error); }
+        try {
+            await options.cleanup?.(clock());
+        } catch (error) {
+            report('Scheduled cleanup failed', error);
+        }
         if (!options.schedule) return;
         const now = clock();
         for (const occurrence of dueReminders(now, options.schedule)) {
@@ -39,8 +43,12 @@ export function createScheduler(options: SchedulerOptions) {
             try {
                 deliver = await options.prepare(occurrence.kind, now);
                 // A slow roster fetch can outlive the catch-up window or a shutdown request.
-                if (stopped || !options.isReady() ||
-                    !dueReminders(clock(), options.schedule).some(slot => slot.key === occurrence.key)) continue;
+                if (
+                    stopped ||
+                    !options.isReady() ||
+                    !dueReminders(clock(), options.schedule).some(slot => slot.key === occurrence.key)
+                )
+                    continue;
                 const claimed = await options.claim(key);
                 lastClaimed = key;
                 retry = undefined;
@@ -49,7 +57,10 @@ export function createScheduler(options: SchedulerOptions) {
                 // Only preparation and acquiring the claim can retry. Never release a claim.
                 const delay = retry?.key === key ? Math.min(retry.delay * 2, 300_000) : 30_000;
                 retry = { key, delay, after: clock().getTime() + delay };
-                report(`Could not prepare or claim ${occurrence.key}. Retrying in ${delay / 1000}s if still due`, error);
+                report(
+                    `Could not prepare or claim ${occurrence.key}. Retrying in ${delay / 1000}s if still due`,
+                    error,
+                );
                 continue;
             }
             try {
@@ -65,7 +76,9 @@ export function createScheduler(options: SchedulerOptions) {
     function tick(): Promise<void> {
         if (stopped) return Promise.resolve();
         if (running) return running;
-        running = run().finally(() => { running = undefined; });
+        running = run().finally(() => {
+            running = undefined;
+        });
         return running;
     }
 

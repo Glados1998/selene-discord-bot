@@ -11,11 +11,13 @@ export function buildScheduleMessage(schedule: ScheduleConfig | undefined, now: 
         `**Voting opens:** ${displayTime(window.opens)}`,
         `**Voting closes:** ${displayTime(window.closes)}`,
         '',
-        ...(schedule ? [
-            '**Reminders**',
-            `• Voting window reminder: ${displayTime(window.opens)}.`,
-            `• Final reminder: ${displayTime(finalReminder(now, schedule.mondayTime))}.`,
-        ] : ['Automatic reminders are currently disabled.']),
+        ...(schedule
+            ? [
+                  '**Reminders**',
+                  `• Voting window reminder: ${displayTime(window.opens)}.`,
+                  `• Final reminder: ${displayTime(finalReminder(now, schedule.mondayTime))}.`,
+              ]
+            : ['Automatic reminders are currently disabled.']),
         '',
         'Check this cycle’s outcome against the Harkonnen in-game. Vote according to our guild discussion if voting is available to us; the Herald does not verify the outcome or whether polls are open.',
     ].join('\n');

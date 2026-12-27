@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 export type ReminderChoice = 'voted' | 'snoozed';
-export interface ActiveChoice { choice: ReminderChoice; messageId: string | null }
+export interface ActiveChoice {
+    choice: ReminderChoice;
+    messageId: string | null;
+}
 export interface ReminderMessage {
     guildId: string;
     userId: string;
@@ -30,10 +33,16 @@ export class ReactionStore {
         const key = `${guildId}-${userId}`;
         const previous = this.pending.get(key) ?? Promise.resolve();
         const current = previous.then(action);
-        const settled = current.then(() => {}, () => {});
+        const settled = current.then(
+            () => {},
+            () => {},
+        );
         this.pending.set(key, settled);
-        try { return await current; }
-        finally { if (this.pending.get(key) === settled) this.pending.delete(key); }
+        try {
+            return await current;
+        } finally {
+            if (this.pending.get(key) === settled) this.pending.delete(key);
+        }
     }
 
     private async writeRecord(folder: string, key: string, value: unknown): Promise<void> {
@@ -43,17 +52,25 @@ export class ReactionStore {
         const temporary = `${target}.${randomUUID()}.tmp`;
         try {
             const file = await open(temporary, 'wx', 0o600);
-            try { await file.writeFile(JSON.stringify(value)); await file.sync(); }
-            finally { await file.close(); }
+            try {
+                await file.writeFile(JSON.stringify(value));
+                await file.sync();
+            } finally {
+                await file.close();
+            }
             await rename(temporary, target);
-        } finally { await rm(temporary, { force: true }); }
+        } finally {
+            await rm(temporary, { force: true });
+        }
     }
 
     // No cycle in this key. Existing leaders keep receiving DMs until they opt out.
     async remindersEnabled(guildId: string, userId: string): Promise<boolean> {
         const key = safeKey(`${guildId}-${userId}`);
         try {
-            const value: unknown = JSON.parse(await readFile(join(this.directory, 'preferences', `${key}.json`), 'utf8'));
+            const value: unknown = JSON.parse(
+                await readFile(join(this.directory, 'preferences', `${key}.json`), 'utf8'),
+            );
             if (typeof value !== 'boolean') throw new DiagnosticError('Invalid reminder preference.');
             return value;
         } catch (error) {
@@ -87,16 +104,24 @@ export class ReactionStore {
 
     async message(messageId: string): Promise<ReminderMessage | undefined> {
         let value: unknown;
-        try { value = JSON.parse(await readFile(join(this.directory, 'messages', `${safeKey(messageId)}.json`), 'utf8')); }
-        catch (error) {
+        try {
+            value = JSON.parse(await readFile(join(this.directory, 'messages', `${safeKey(messageId)}.json`), 'utf8'));
+        } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
             throw error;
         }
         const record = value as ReminderMessage | null;
-        if (!record || typeof record.guildId !== 'string' || typeof record.userId !== 'string' ||
-            typeof record.channelId !== 'string' || !Number.isSafeInteger(record.opens) ||
-            !Number.isSafeInteger(record.closes) || record.closes <= record.opens || typeof record.test !== 'boolean' ||
-            (record.reactable !== undefined && typeof record.reactable !== 'boolean')) {
+        if (
+            !record ||
+            typeof record.guildId !== 'string' ||
+            typeof record.userId !== 'string' ||
+            typeof record.channelId !== 'string' ||
+            !Number.isSafeInteger(record.opens) ||
+            !Number.isSafeInteger(record.closes) ||
+            record.closes <= record.opens ||
+            typeof record.test !== 'boolean' ||
+            (record.reactable !== undefined && typeof record.reactable !== 'boolean')
+        ) {
             throw new DiagnosticError('Invalid stored reminder message.');
         }
         return record;
@@ -112,12 +137,20 @@ export class ReactionStore {
 
     async activeChoice(guildId: string, userId: string, opens: number): Promise<ActiveChoice | undefined> {
         try {
-            const value: unknown = JSON.parse(await readFile(join(this.directory, 'selections', `${this.selectionKey(guildId, userId, opens)}.json`), 'utf8'));
+            const value: unknown = JSON.parse(
+                await readFile(
+                    join(this.directory, 'selections', `${this.selectionKey(guildId, userId, opens)}.json`),
+                    'utf8',
+                ),
+            );
             // A cleared selection also supersedes legacy flags after a restart.
             if (value === null) return undefined;
             const selection = value as ActiveChoice | undefined;
-            if (!selection || !['voted', 'snoozed'].includes(selection.choice) ||
-                (selection.messageId !== null && typeof selection.messageId !== 'string')) {
+            if (
+                !selection ||
+                !['voted', 'snoozed'].includes(selection.choice) ||
+                (selection.messageId !== null && typeof selection.messageId !== 'string')
+            ) {
                 throw new DiagnosticError('Invalid stored reminder selection.');
             }
             return selection;
@@ -128,7 +161,9 @@ export class ReactionStore {
         // the previous voted-first behavior remains until the user clears it.
         for (const choice of ['voted', 'snoozed'] as const) {
             try {
-                await readFile(join(this.directory, 'choices', `${this.choiceKey(guildId, userId, opens, choice)}.json`));
+                await readFile(
+                    join(this.directory, 'choices', `${this.choiceKey(guildId, userId, opens, choice)}.json`),
+                );
                 return { choice, messageId: null };
             } catch (error) {
                 if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
@@ -142,7 +177,13 @@ export class ReactionStore {
     }
 
     // Call mutations under withRecipient, shared with delivery and reaction processing.
-    async saveChoice(guildId: string, userId: string, opens: number, choice: ReminderChoice, messageId: string | null = null): Promise<void> {
+    async saveChoice(
+        guildId: string,
+        userId: string,
+        opens: number,
+        choice: ReminderChoice,
+        messageId: string | null = null,
+    ): Promise<void> {
         await this.writeRecord('selections', this.selectionKey(guildId, userId, opens), { choice, messageId });
     }
 

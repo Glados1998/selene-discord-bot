@@ -13,9 +13,12 @@ import { buildReminderMessage, prepareReminder } from '../src/reminders/send.js'
 
 const schedule = { mondayTime: '20:00' };
 const env = {
-    REMINDERS_ENABLED: 'true', GUILD_ID: '123456789012345678',
-    GUILD_LEADER_ROLE_ID: '234567890123456789', REMINDER_CHANNEL_ID: '345678901234567890',
-    FRIDAY_REMINDER_TIME: '20:00', MONDAY_REMINDER_TIME: '20:00',
+    REMINDERS_ENABLED: 'true',
+    GUILD_ID: '123456789012345678',
+    GUILD_LEADER_ROLE_ID: '234567890123456789',
+    REMINDER_CHANNEL_ID: '345678901234567890',
+    FRIDAY_REMINDER_TIME: '20:00',
+    MONDAY_REMINDER_TIME: '20:00',
 };
 
 test('schedule validates enabled settings and can be disabled without reminder configuration', () => {
@@ -51,7 +54,10 @@ test('durable claims prevent duplicate delivery across concurrent claims and res
     const directory = await mkdtemp(join(tmpdir(), 'selene-deliveries-'));
     try {
         const store = new DeliveryStore(directory);
-        const claims = await Promise.all([store.claim('guild-2026-10-09-preparation'), store.claim('guild-2026-10-09-preparation')]);
+        const claims = await Promise.all([
+            store.claim('guild-2026-10-09-preparation'),
+            store.claim('guild-2026-10-09-preparation'),
+        ]);
         assert.equal(claims.filter(Boolean).length, 1);
         assert.equal(await new DeliveryStore(directory).claim('guild-2026-10-09-preparation'), false);
         assert.equal(await store.claim('guild-2026-10-16-preparation'), true);
@@ -72,15 +78,22 @@ test('scheduler skips offline clients, serializes ticks, and does not retry unce
     let sends = 0;
     let now = new Date('2026-10-11T19:00:00Z');
     const scheduler = createScheduler({
-        schedule, guildId: env.GUILD_ID,
-        isReady: () => ready, now: () => now,
+        schedule,
+        guildId: env.GUILD_ID,
+        isReady: () => ready,
+        now: () => now,
         claim: async key => {
             if (claimed.has(key)) return false;
             claimed.add(key);
             return true;
         },
-        prepare: async () => async () => { sends++; throw new Error('Uncertain delivery'); },
-        onError: error => { failures.push(error); },
+        prepare: async () => async () => {
+            sends++;
+            throw new Error('Uncertain delivery');
+        },
+        onError: error => {
+            failures.push(error);
+        },
     });
     await scheduler.tick();
     assert.equal(claimed.size, 0);
@@ -102,10 +115,19 @@ test('scheduler never sends when durable storage fails', async () => {
     let sends = 0;
     let errors = 0;
     const scheduler = createScheduler({
-        schedule, guildId: env.GUILD_ID, isReady: () => true,
+        schedule,
+        guildId: env.GUILD_ID,
+        isReady: () => true,
         now: () => new Date('2026-10-11T19:00:00Z'),
-        claim: async () => { throw new Error('Disk unavailable'); },
-        prepare: async () => async () => { sends++; }, onError: () => { errors++; },
+        claim: async () => {
+            throw new Error('Disk unavailable');
+        },
+        prepare: async () => async () => {
+            sends++;
+        },
+        onError: () => {
+            errors++;
+        },
     });
     await scheduler.tick();
     assert.equal(sends, 0);
@@ -124,9 +146,11 @@ test('scheduled messages describe each phase and disable all mentions', () => {
     assert.match(buildReminderMessage(env.GUILD_LEADER_ROLE_ID, 'final').content, /Voting closes: <t:/);
 });
 
-
 test('final reminder defaults to Monday evening and never runs on Tuesday', () => {
-    assert.equal(loadScheduleConfig({ ...env, MONDAY_REMINDER_TIME: undefined, TUESDAY_REMINDER_TIME: '19:00' })?.mondayTime, '20:00');
+    assert.equal(
+        loadScheduleConfig({ ...env, MONDAY_REMINDER_TIME: undefined, TUESDAY_REMINDER_TIME: '19:00' })?.mondayTime,
+        '20:00',
+    );
     assert.deepEqual(dueReminders(new Date('2026-10-20T17:00:00Z'), schedule), []);
 });
 
@@ -150,12 +174,19 @@ test('roster outages back off without claiming the slot, then recover exactly on
     let time = Date.parse('2026-10-18T19:00:00Z');
     let claims = 0;
     const errors: unknown[] = [];
-    const start = () => createScheduler({
-        guildId: config.guildId, schedule, isReady: () => true, now: () => new Date(time),
-        prepare: (kind, now) => prepareReminder(client, config, kind, now, store, preferences),
-        claim: key => { claims++; return store.claim(key); },
-        onError: error => errors.push(error),
-    });
+    const start = () =>
+        createScheduler({
+            guildId: config.guildId,
+            schedule,
+            isReady: () => true,
+            now: () => new Date(time),
+            prepare: (kind, now) => prepareReminder(client, config, kind, now, store, preferences),
+            claim: key => {
+                claims++;
+                return store.claim(key);
+            },
+            onError: error => errors.push(error),
+        });
     const scheduler = start();
     await scheduler.tick();
     time += 30_000;
@@ -185,12 +216,18 @@ test('a late roster cannot send or claim a stale slot and the next slot remains 
     const claimed: string[] = [];
     const sent: string[] = [];
     const scheduler = createScheduler({
-        schedule, guildId: config.guildId, isReady: () => true, now: () => now,
+        schedule,
+        guildId: config.guildId,
+        isReady: () => true,
+        now: () => now,
         prepare: async kind => {
             if (kind === 'voting-open') now = new Date('2026-10-18T20:00:00Z');
             return async () => sent.push(kind);
         },
-        claim: async key => { claimed.push(key); return true; },
+        claim: async key => {
+            claimed.push(key);
+            return true;
+        },
     });
     await scheduler.tick();
     await scheduler.tick();
@@ -207,12 +244,17 @@ test('a partially written schedule claim is never released or sent twice', async
     let attempts = 0;
     let sends = 0;
     const scheduler = createScheduler({
-        schedule, guildId: config.guildId, isReady: () => true, now: () => new Date(time),
+        schedule,
+        guildId: config.guildId,
+        isReady: () => true,
+        now: () => new Date(time),
         claim: async () => {
             if (++attempts === 1) throw new Error('Sync failed after exclusive creation');
             return false;
         },
-        prepare: async () => async () => { sends++; },
+        prepare: async () => async () => {
+            sends++;
+        },
         onError: () => {},
     });
     for (let i = 0; i < 4; i++) {

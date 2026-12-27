@@ -2,9 +2,22 @@
 export class DiagnosticError extends Error {}
 
 const systemCodes = new Set([
-    'EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'ENOENT', 'EIO', 'EMFILE', 'ENOTDIR',
-    'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN',
-    'TokenInvalid', 'GuildMembersTimeout', 'UND_ERR_CONNECT_TIMEOUT',
+    'EACCES',
+    'EPERM',
+    'EROFS',
+    'ENOSPC',
+    'ENOENT',
+    'EIO',
+    'EMFILE',
+    'ENOTDIR',
+    'ECONNRESET',
+    'ECONNREFUSED',
+    'ETIMEDOUT',
+    'ENOTFOUND',
+    'EAI_AGAIN',
+    'TokenInvalid',
+    'GuildMembersTimeout',
+    'UND_ERR_CONNECT_TIMEOUT',
 ]);
 
 // Discord errors may include interaction tokens in URLs, request bodies and stacks.
@@ -17,8 +30,10 @@ export function describeError(error: unknown): string {
     if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
         details.push(`HTTP ${status}`);
     }
-    if ((typeof code === 'number' && Number.isSafeInteger(code) && code >= 0 && code <= 999999) ||
-        (typeof code === 'string' && systemCodes.has(code))) {
+    if (
+        (typeof code === 'number' && Number.isSafeInteger(code) && code >= 0 && code <= 999999) ||
+        (typeof code === 'string' && systemCodes.has(code))
+    ) {
         details.push(`code ${code}`);
     }
     return details.join(', ') || (error instanceof SyntaxError ? 'Invalid data format' : 'Unknown error');

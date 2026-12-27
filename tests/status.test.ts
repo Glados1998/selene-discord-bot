@@ -3,10 +3,22 @@ import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Collection, ChannelType, MessageFlags, PermissionsBitField, PermissionFlagsBits, type ChatInputCommandInteraction } from 'discord.js';
+import {
+    Collection,
+    ChannelType,
+    MessageFlags,
+    PermissionsBitField,
+    PermissionFlagsBits,
+    type ChatInputCommandInteraction,
+} from 'discord.js';
 import { status } from '../src/commands/status.js';
 
-const settings = { REMINDERS_ENABLED: 'false', GUILD_ID: '123456789012345678', GUILD_LEADER_ROLE_ID: '234567890123456789', REMINDER_CHANNEL_ID: '345678901234567890' };
+const settings = {
+    REMINDERS_ENABLED: 'false',
+    GUILD_ID: '123456789012345678',
+    GUILD_LEADER_ROLE_ID: '234567890123456789',
+    REMINDER_CHANNEL_ID: '345678901234567890',
+};
 
 test('status is private, checks prerequisites, and leaves no delivery claims', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'selene-status-'));
@@ -15,20 +27,47 @@ test('status is private, checks prerequisites, and leaves no delivery claims', a
     try {
         process.chdir(directory);
         Object.assign(process.env, settings);
-        const replies: {content: string; allowedMentions: {parse: string[]}}[] = [];
+        const replies: { content: string; allowedMentions: { parse: string[] } }[] = [];
         const client = {
-            isReady: () => true, ws: { ping: 42 },
-            guilds: { fetch: async () => ({
-                id: settings.GUILD_ID,
-                roles: { fetch: async () => ({ id: settings.GUILD_LEADER_ROLE_ID, mentionable: true }) },
-                channels: { fetch: async () => ({ type: ChannelType.GuildText, permissionsFor: () => new PermissionsBitField([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages]) }) },
-                members: { fetch: async () => new Collection([['leader', { user: { bot: false }, roles: { cache: new Map([[settings.GUILD_LEADER_ROLE_ID, {}]]) } }]]) },
-            }) },
+            isReady: () => true,
+            ws: { ping: 42 },
+            guilds: {
+                fetch: async () => ({
+                    id: settings.GUILD_ID,
+                    roles: { fetch: async () => ({ id: settings.GUILD_LEADER_ROLE_ID, mentionable: true }) },
+                    channels: {
+                        fetch: async () => ({
+                            type: ChannelType.GuildText,
+                            permissionsFor: () =>
+                                new PermissionsBitField([
+                                    PermissionFlagsBits.ViewChannel,
+                                    PermissionFlagsBits.SendMessages,
+                                ]),
+                        }),
+                    },
+                    members: {
+                        fetch: async () =>
+                            new Collection([
+                                [
+                                    'leader',
+                                    {
+                                        user: { bot: false },
+                                        roles: { cache: new Map([[settings.GUILD_LEADER_ROLE_ID, {}]]) },
+                                    },
+                                ],
+                            ]),
+                    },
+                }),
+            },
         };
         const interaction = {
             client,
-            deferReply: async (options: unknown) => { assert.deepEqual(options, { flags: MessageFlags.Ephemeral }); },
-            editReply: async (reply: typeof replies[number]) => { replies.push(reply); },
+            deferReply: async (options: unknown) => {
+                assert.deepEqual(options, { flags: MessageFlags.Ephemeral });
+            },
+            editReply: async (reply: (typeof replies)[number]) => {
+                replies.push(reply);
+            },
         } as unknown as ChatInputCommandInteraction;
         await status.execute(interaction);
         assert.match(replies[0]!.content, /Discord connection: ready/);
@@ -38,7 +77,9 @@ test('status is private, checks prerequisites, and leaves no delivery claims', a
         assert.match(replies[0]!.content, /storage: writable/);
         assert.deepEqual(replies[0]!.allowedMentions, { parse: [] });
         assert.deepEqual(await readdir('data/reminder-deliveries'), []);
-        client.guilds.fetch = async () => { throw new Error('private API details'); };
+        client.guilds.fetch = async () => {
+            throw new Error('private API details');
+        };
         process.env.REMINDERS_ENABLED = 'invalid';
         await status.execute(interaction);
         assert.match(replies[1]!.content, /configuration: invalid/);

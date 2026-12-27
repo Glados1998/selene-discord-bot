@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { test } from 'node:test';
-import { Collection, Events, MessageFlags, PermissionsBitField, PermissionFlagsBits, type ChatInputCommandInteraction, type Interaction } from 'discord.js';
+import {
+    Collection,
+    Events,
+    MessageFlags,
+    PermissionsBitField,
+    PermissionFlagsBits,
+    type ChatInputCommandInteraction,
+    type Interaction,
+} from 'discord.js';
 import { authorizeCommand } from '../src/auth/commands.js';
 import { createBot } from '../src/bot.js';
 import { commands } from '../src/commands/index.js';
@@ -15,7 +23,9 @@ function interaction(overrides = {}) {
         inGuild: () => true,
         guildId: access.guildId,
         member: { roles: [access.adminRoleId] },
-        reply: async (payload: { content: string; flags: number }) => { replies.push(payload); },
+        reply: async (payload: { content: string; flags: number }) => {
+            replies.push(payload);
+        },
         ...overrides,
     } as unknown as ChatInputCommandInteraction;
     return { value, replies };
@@ -25,7 +35,10 @@ test('command access requires valid configured guild and admin role IDs', () => 
     assert.deepEqual(loadCommandAccessConfig({ GUILD_ID: access.guildId, ADMIN_ROLE_ID: access.adminRoleId }), access);
     assert.throws(() => loadCommandAccessConfig({ GUILD_ID: access.guildId }), /ADMIN_ROLE_ID/);
     assert.throws(() => loadCommandAccessConfig({ GUILD_ID: access.guildId, ADMIN_ROLE_ID: 'admin' }), /ADMIN_ROLE_ID/);
-    assert.throws(() => loadCommandAccessConfig({ GUILD_ID: access.guildId, ADMIN_ROLE_ID: access.guildId }), /@everyone/);
+    assert.throws(
+        () => loadCommandAccessConfig({ GUILD_ID: access.guildId, ADMIN_ROLE_ID: access.guildId }),
+        /@everyone/,
+    );
 });
 
 test('exact admin role is accepted for cached and raw Discord members', async () => {
@@ -42,7 +55,10 @@ test('denies DMs, other servers, absent members, and administrators without the 
         { guildId: '345678901234567890' },
         { member: null },
         { member: { roles: [] } },
-        { member: { roles: ['345678901234567890'] }, memberPermissions: new PermissionsBitField(PermissionFlagsBits.Administrator) },
+        {
+            member: { roles: ['345678901234567890'] },
+            memberPermissions: new PermissionsBitField(PermissionFlagsBits.Administrator),
+        },
         { member: { roles: { cache: new Collection() } } },
     ]) {
         const { value, replies } = interaction(overrides);
@@ -58,7 +74,11 @@ test('admin commands are disabled by default and protected at dispatch, includin
         for (const command of commands.filter(command => command.access === 'admin')) {
             assert.equal(command.data.toJSON().default_member_permissions, '0');
             const execute = context.mock.method(command, 'execute', async () => {});
-            const { value } = interaction({ member: { roles: [] }, isChatInputCommand: () => true, commandName: command.data.name });
+            const { value } = interaction({
+                member: { roles: [] },
+                isChatInputCommand: () => true,
+                commandName: command.data.name,
+            });
             client.emit(Events.InteractionCreate, value as Interaction);
             await setImmediate();
             assert.equal(execute.mock.callCount(), 0);
@@ -72,7 +92,6 @@ test('admin commands are disabled by default and protected at dispatch, includin
     }
 });
 
-
 test('public commands allow ordinary members but reject DMs and other servers at dispatch', async context => {
     const client = createBot(access);
     try {
@@ -81,7 +100,12 @@ test('public commands allow ordinary members but reject DMs and other servers at
             assert.equal(command.data.toJSON().default_member_permissions, undefined);
             const execute = context.mock.method(command, 'execute', async () => {});
             for (const overrides of [{}, { inGuild: () => false }, { guildId: '345678901234567890' }]) {
-                const { value } = interaction({ member: { roles: [] }, isChatInputCommand: () => true, commandName: name, ...overrides });
+                const { value } = interaction({
+                    member: { roles: [] },
+                    isChatInputCommand: () => true,
+                    commandName: name,
+                    ...overrides,
+                });
                 client.emit(Events.InteractionCreate, value as Interaction);
                 await setImmediate();
                 assert.equal(execute.mock.callCount(), 1);
@@ -95,7 +119,9 @@ test('public commands allow ordinary members but reject DMs and other servers at
 test('only members of the exact guild leader role can use /reminders', async context => {
     const leaderRoleId = '345678901234567890';
     const settings = loadCommandAccessConfig({
-        GUILD_ID: access.guildId, ADMIN_ROLE_ID: access.adminRoleId, GUILD_LEADER_ROLE_ID: leaderRoleId,
+        GUILD_ID: access.guildId,
+        ADMIN_ROLE_ID: access.adminRoleId,
+        GUILD_LEADER_ROLE_ID: leaderRoleId,
     });
     const client = createBot(settings);
     try {
@@ -114,10 +140,16 @@ test('only members of the exact guild leader role can use /reminders', async con
         }
         assert.equal(execute.mock.callCount(), 0);
         for (const roles of [[leaderRoleId], { cache: new Collection([[leaderRoleId, {}]]) }]) {
-            const request = interaction({ member: { roles }, isChatInputCommand: () => true, commandName: 'reminders' });
+            const request = interaction({
+                member: { roles },
+                isChatInputCommand: () => true,
+                commandName: 'reminders',
+            });
             client.emit(Events.InteractionCreate, request.value as Interaction);
             await setImmediate();
         }
         assert.equal(execute.mock.callCount(), 2);
-    } finally { await client.destroy(); }
+    } finally {
+        await client.destroy();
+    }
 });

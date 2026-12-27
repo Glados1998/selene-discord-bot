@@ -22,7 +22,12 @@ async function run() {
     const { clientId, guildId, token } = loadDeploymentConfig();
     const { adminRoleId } = loadCommandAccessConfig();
     const { roleId } = loadReminderConfig();
-    if (clientId !== testApp || guildId !== testGuild || loadScheduleConfig() || process.env.NODE_ENV === 'production') {
+    if (
+        clientId !== testApp ||
+        guildId !== testGuild ||
+        loadScheduleConfig() ||
+        process.env.NODE_ENV === 'production'
+    ) {
         throw new DiagnosticError('Use the dedicated test application and guild with automatic reminders disabled.');
     }
     const client = new Client({
@@ -35,14 +40,22 @@ async function run() {
     process.once('SIGTERM', stop);
     client.on(Events.Error, error => logError('Test client connection failed', error));
     try {
-        await Promise.all([once(client, Events.ClientReady, { signal: AbortSignal.timeout(30_000) }), client.login(token)]);
+        await Promise.all([
+            once(client, Events.ClientReady, { signal: AbortSignal.timeout(30_000) }),
+            client.login(token),
+        ]);
         if (!client.isReady() || client.user.id !== testApp) throw new DiagnosticError('Unexpected bot identity.');
         const application = await client.application.fetch();
         const owner = application.owner;
         if (!owner || !('username' in owner)) throw new DiagnosticError('Expected an individually owned test bot.');
         const guild = await client.guilds.fetch(guildId);
         const tester = await guild.members.fetch({ user: owner.id, force: true });
-        if (tester.user.bot || !tester.roles.cache.has(adminRoleId) || !tester.roles.cache.has(roleId) || roleId === guildId) {
+        if (
+            tester.user.bot ||
+            !tester.roles.cache.has(adminRoleId) ||
+            !tester.roles.cache.has(roleId) ||
+            roleId === guildId
+        ) {
             throw new DiagnosticError('Test bot owner must hold the admin and leader roles.');
         }
 
@@ -69,8 +82,18 @@ async function run() {
                         const binding = await messages.message(reaction.message.id);
                         if (!binding || binding.reactable === false) return;
                         reactions++;
-                        console.log('Reaction', action, reaction.emoji.name, 'saved choice', await messages.choice(guildId, tester.id, window.opens.getTime()) ?? 'none');
-                    }).catch(error => { errors++; logError('Reaction processing failed', error); });
+                        console.log(
+                            'Reaction',
+                            action,
+                            reaction.emoji.name,
+                            'saved choice',
+                            (await messages.choice(guildId, tester.id, window.opens.getTime())) ?? 'none',
+                        );
+                    })
+                    .catch(error => {
+                        errors++;
+                        logError('Reaction processing failed', error);
+                    });
                 pending.add(task);
                 void task.finally(() => pending.delete(task));
             };
@@ -79,25 +102,48 @@ async function run() {
         client.on(Events.MessageReactionRemove, listen('remove'));
         const render: typeof buildReminderMessage = (name, kind, now) => {
             const payload = buildReminderMessage(name, kind, now);
-            const instructions = kind === 'voting-open'
-                ? 'Try ✅ or 💤 below. Leave one selected to skip the final DM, or clear both to receive it.\nFinal check ' + displayTime(checkAt) + '\n'
-                : '';
-            payload.content = label + instructions + '\n' + payload.content.replace(
-                'Voting closes: ' + displayTime(window.closes), 'Test cleanup ' + displayTime(closeAt));
+            const instructions =
+                kind === 'voting-open'
+                    ? 'Try ✅ or 💤 below. Leave one selected to skip the final DM, or clear both to receive it.\nFinal check ' +
+                      displayTime(checkAt) +
+                      '\n'
+                    : '';
+            payload.content =
+                label +
+                instructions +
+                '\n' +
+                payload.content.replace(
+                    'Voting closes: ' + displayTime(window.closes),
+                    'Test cleanup ' + displayTime(closeAt),
+                );
             return payload;
         };
         let openingSent = false;
         let finalChecked = false;
         const scheduler = createScheduler({
-            guildId, schedule: { mondayTime }, isReady: () => client.isReady(),
-            now: () => simulatedNow, claim: key => deliveries.claim(key),
+            guildId,
+            schedule: { mondayTime },
+            isReady: () => client.isReady(),
+            now: () => simulatedNow,
+            claim: key => deliveries.claim(key),
             prepare: async kind => async () => {
-                const result = await deliverLeaderDMs([tester], guildId, kind, simulatedNow, deliveries, messages, render);
-                if (result.failed.length || result.controlsFailed.length) throw new DiagnosticError('Test DM or reaction setup failed.');
+                const result = await deliverLeaderDMs(
+                    [tester],
+                    guildId,
+                    kind,
+                    simulatedNow,
+                    deliveries,
+                    messages,
+                    render,
+                );
+                if (result.failed.length || result.controlsFailed.length)
+                    throw new DiagnosticError('Test DM or reaction setup failed.');
                 if (kind === 'voting-open') openingSent = result.sent === 1;
                 else finalChecked = result.sent + result.suppressed === 1;
             },
-            onError: error => { throw error; },
+            onError: error => {
+                throw error;
+            },
         });
         const waitUntil = async (target: Date) => {
             await delay(Math.max(0, target.getTime() - Date.now()), undefined, { signal: abort.signal });
@@ -114,26 +160,40 @@ async function run() {
             if (!finalChecked) throw new DiagnosticError('Final reminder check did not run.');
             console.log('Final check complete. Closing in 45 seconds.');
             await waitUntil(closeAt);
-        } finally {
-            closing = true;
-            await scheduler.stop();
-            await Promise.allSettled(pending);
-            const ids = await messages.messageIds();
-            const dm = await tester.createDM();
-            const result = await cleanupPreviousCycles(client, guildId, window.closes, messages);
-            console.log('Simulated Tuesday cleanup', result);
-            // Confirm absence using uncached REST reads, never scan the conversation.
-            let gone = 0;
-            for (const id of ids) {
-                try { await client.rest.get(Routes.channelMessage(dm.id, id)); }
-                catch (error) {
-                    if ((error as {code?:number}).code !== 10008) throw error;
-                    gone++;
-                }
-            }
-            console.log('Discord confirmed removed', gone, 'of', ids.length, 'reaction events', reactions, 'errors', errors);
-            if (gone !== ids.length || result.failed.length || errors) throw new DiagnosticError('Incomplete exercise. Inspect the isolated run records.');
+        } catch (error) {
+            // Report the original failure even if verification of cleanup also fails.
+            logError('Simulation failed', error);
+            process.exitCode = 1;
         }
+        closing = true;
+        await scheduler.stop();
+        await Promise.allSettled(pending);
+        const ids = await messages.messageIds();
+        const dm = await tester.createDM();
+        const result = await cleanupPreviousCycles(client, guildId, window.closes, messages);
+        console.log('Simulated Tuesday cleanup', result);
+        // Confirm absence using uncached REST reads, never scan the conversation.
+        let gone = 0;
+        for (const id of ids) {
+            try {
+                await client.rest.get(Routes.channelMessage(dm.id, id));
+            } catch (error) {
+                if ((error as { code?: number }).code !== 10008) throw error;
+                gone++;
+            }
+        }
+        console.log(
+            'Discord confirmed removed',
+            gone,
+            'of',
+            ids.length,
+            'reaction events',
+            reactions,
+            'errors',
+            errors,
+        );
+        if (gone !== ids.length || result.failed.length || errors)
+            throw new DiagnosticError('Incomplete exercise. Inspect the isolated run records.');
     } finally {
         await client.destroy();
     }

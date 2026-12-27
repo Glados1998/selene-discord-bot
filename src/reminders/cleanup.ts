@@ -4,7 +4,10 @@ import { latestCycleClosing } from './schedule.js';
 import { reactionStore, type ReactionStore } from './reaction-store.js';
 
 export async function cleanupPreviousCycles(
-    client: Client, guildId: string, now: Date = new Date(), store: ReactionStore = reactionStore,
+    client: Client,
+    guildId: string,
+    now: Date = new Date(),
+    store: ReactionStore = reactionStore,
 ) {
     if (!client.user) throw new Error('DM cleanup requires a connected bot.');
     const botId = client.user.id;
