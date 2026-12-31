@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ScheduledReminderKind } from './schedule.js';
+import { reminderKinds, type ScheduledReminderKind } from './schedule.js';
 import { recordNames, safeKey, writeRecord } from './storage.js';
 
 export interface DeliveryReport {
@@ -25,7 +25,7 @@ function validReport(value: unknown, opens: number): value is DeliveryReport {
     return (
         !!report &&
         report.opens === opens &&
-        (report.kind === 'voting-open' || report.kind === 'final') &&
+        reminderKinds.includes(report.kind) &&
         (report.source === 'manual' || report.source === 'scheduled') &&
         [
             report.at,
@@ -68,6 +68,10 @@ export class DeliveryHistory {
 }
 
 export function formatReport(report: DeliveryReport): string {
+    if (report.kind === 'preparation') {
+        const outcome = report.sent ? 'posted' : report.skipped ? 'already attempted' : 'failed or uncertain';
+        return `<t:${Math.floor(report.at / 1000)}:f> · Friday role ping (${report.source}) · ${outcome}`;
+    }
     const kind = report.kind === 'final' ? 'Final' : 'Opening';
     return (
         `<t:${Math.floor(report.at / 1000)}:f> · ${kind} (${report.source})\n` +

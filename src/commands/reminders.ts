@@ -22,12 +22,11 @@ export const reminders = {
         let content: string;
         try {
             content = await store.withRecipient(guildId, userId, async () => {
-                if (action === 'off') {
-                    await store.setRemindersEnabled(guildId, userId, false);
-                    return '**Landsraad reminder DMs are off.** You won’t receive opening or final reminders until you use `/reminders on`.';
-                }
-                const enabled = action === 'on' || (await store.remindersEnabled(guildId, userId));
-                if (!enabled) return '**Landsraad reminder DMs are off.** Use `/reminders on` to resume them.';
+                if (action === 'off') await store.setRemindersEnabled(guildId, userId, false);
+                const enabled =
+                    action === 'on' || (action !== 'off' && (await store.remindersEnabled(guildId, userId)));
+                if (!enabled)
+                    return '**Landsraad reminder DMs are off.** Friday’s role ping in the server still applies. Use `/reminders on` to resume DMs.';
                 const now = new Date();
                 const window = votingWindow(now);
                 const choice =
@@ -35,7 +34,7 @@ export const reminders = {
                 if (action === 'on') await store.setRemindersEnabled(guildId, userId, true);
                 const cycle = choice
                     ? `You ${choice === 'voted' ? 'marked yourself as voted' : 'snoozed reminders'} this cycle, so reminders resume next cycle.`
-                    : 'You’re eligible for upcoming opening and final reminders.';
+                    : 'You’re eligible for opening and final DMs.';
                 return `**Landsraad reminder DMs are on.** ${cycle}\nUse \`/reminders off\` to stop them.`;
             });
         } catch {

@@ -1,14 +1,15 @@
 /** Private setup diagnostics; invoked only after the central admin-role check. */
+import { scheduleSummary } from '../reminders/schedule.js';
 import { describeError, logError } from '../errors.js';
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { loadReminderConfig, loadScheduleConfig } from '../config.js';
 import { reactionStore } from '../reminders/reaction-store.js';
-import { resolveReminderTarget } from '../reminders/target.js';
+import { resolvePreparationTarget, resolveReminderTarget } from '../reminders/target.js';
 
 export const reminderCheck = {
     data: new SlashCommandBuilder()
         .setName('reminder-check')
-        .setDescription('Check the configured Landsraad reminder role and DM recipients')
+        .setDescription('Check the Friday role ping, discussion channel and voting DM recipients')
         .setDefaultMemberPermissions(0),
     async execute(interaction: ChatInputCommandInteraction): Promise<void> {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -23,12 +24,19 @@ export const reminderCheck = {
             for (const leader of leaders.values()) {
                 if (await reactionStore.remindersEnabled(config.guildId, leader.id)) enabled++;
             }
+            let fridayStatus: string;
+            try {
+                const { channel } = await resolvePreparationTarget(interaction.client, config);
+                fridayStatus = `Friday role ping ready in <#${channel.id}>. DM preferences apply only to voting DMs.`;
+            } catch (error) {
+                fridayStatus = `Friday role ping unavailable. ${describeError(error)}`;
+            }
             const schedule = loadScheduleConfig();
             const scheduleStatus = schedule
-                ? `Weekly schedule (Europe/Amsterdam): Sunday 21:00, Monday ${schedule.mondayTime}. Voting closes Tuesday 06:00. The bot must remain running.`
+                ? `Weekly schedule (Europe/Amsterdam): ${scheduleSummary(schedule)}. Voting closes Tuesday 06:00. The bot must remain running.`
                 : 'Automatic reminders are disabled.';
             await interaction.editReply({
-                content: `Reminder target is ready.\nRole: <@&${role.id}>\nGuild leaders: ${leaders.size} human, ${enabled} with DMs on, ${leaders.size - enabled} opted out.\n${scheduleStatus}\nDM privacy settings can only be checked by sending. No reminder was sent by this check.`,
+                content: `Voting DM roster is ready.\nRole: <@&${role.id}>\nGuild leaders: ${leaders.size} human, ${enabled} with DMs on, ${leaders.size - enabled} opted out.\n${fridayStatus}\n${scheduleStatus}\nDM privacy settings can only be checked by sending. No reminder was sent by this check.`,
                 allowedMentions: { parse: [] },
             });
         } catch (error) {

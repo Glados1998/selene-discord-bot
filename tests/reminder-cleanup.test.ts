@@ -174,7 +174,7 @@ test('scheduler cleans before sending, remains serial, and cleans with reminders
             order.push('send');
         },
     };
-    const scheduler = createScheduler({ ...options, schedule: { mondayTime: '20:00' } });
+    const scheduler = createScheduler({ ...options, schedule: { fridayTime: '20:00', mondayTime: '20:00' } });
     await scheduler.tick();
     assert.deepEqual(order, []);
     ready = true;
@@ -191,7 +191,7 @@ test('cleanup failure cannot prevent the new opening reminder', async () => {
     let sent = 0;
     let errors = 0;
     const scheduler = createScheduler({
-        schedule: { mondayTime: '20:00' },
+        schedule: { fridayTime: '20:00', mondayTime: '20:00' },
         guildId,
         now: () => opening,
         isReady: () => true,

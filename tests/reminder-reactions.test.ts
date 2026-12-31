@@ -8,7 +8,7 @@ import { createBot } from '../src/bot.js';
 import { ReactionStore, type ReminderMessage } from '../src/reminders/reaction-store.js';
 import { handleReminderReaction, handleReminderReactionRemoval } from '../src/reminders/reactions.js';
 import { sendReminder } from '../src/reminders/send.js';
-import { config, fixture } from './reminder-fixture.js';
+import { channelConfig, config, fixture } from './reminder-fixture.js';
 
 const opens = new Date('2026-10-18T19:00:00Z');
 const closes = new Date('2026-10-20T04:00:00Z');
@@ -425,4 +425,23 @@ test('unreadable preferences do not undo a choice or promise future DMs', async 
         assert.match(content, /reminders status/);
         assert.doesNotMatch(content, /resume next cycle|eligible/);
     }
+});
+
+test('manually reacting to Friday’s post cannot suppress Sunday or Monday', async context => {
+    const { store } = await setup(context);
+    const f = fixture();
+    f.members.delete('blocked');
+    const deliveryClaims = claims();
+    const friday = new Date('2026-10-16T18:00:00Z');
+    await sendReminder(f.client, channelConfig, 'preparation', friday, deliveryClaims, store);
+    for (const emoji of ['✅', '💤']) {
+        const e = event(emoji);
+        Object.assign(e.reaction.message, { guildId: config.guildId, channelId: channelConfig.channelId });
+        await react(e, store, friday);
+        await react(e, store, opens);
+        assert.deepEqual(e.replies, []);
+    }
+    assert.equal(await store.choice(config.guildId, 'leader', opens.getTime()), undefined);
+    assert.equal((await sendReminder(f.client, config, 'voting-open', opens, deliveryClaims, store)).sent, 1);
+    assert.equal((await sendReminder(f.client, config, 'final', monday, deliveryClaims, store)).sent, 1);
 });

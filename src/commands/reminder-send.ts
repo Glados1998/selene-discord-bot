@@ -2,9 +2,9 @@
 import { logError } from '../errors.js';
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { loadReminderConfig } from '../config.js';
-import { addReminderReactions } from '../reminders/reactions.js';
-import { votingWindow } from '../reminders/schedule.js';
-import { buildReminderMessage, sendReminder } from '../reminders/send.js';
+import { trackReminder } from '../reminders/reactions.js';
+import { reminderKinds, votingWindow } from '../reminders/schedule.js';
+import { buildPreparationMessage, buildReminderMessage, sendReminder } from '../reminders/send.js';
 
 // Prevent concurrent manual requests from producing overlapping deliveries.
 const activeGuilds = new Set<string>();
@@ -12,12 +12,16 @@ const activeGuilds = new Set<string>();
 export const reminderSend = {
     data: new SlashCommandBuilder()
         .setName('reminder-send')
-        .setDescription('DM guild leaders about the current Landsraad voting window')
+        .setDescription('Send or preview a Landsraad reminder for guild leaders')
         .addStringOption(option =>
             option
                 .setName('kind')
                 .setDescription('Which reminder to send or preview (default: voting open)')
-                .addChoices({ name: 'Voting open', value: 'voting-open' }, { name: 'Closing soon', value: 'final' }),
+                .addChoices(
+                    { name: 'Friday preparation (server role ping)', value: 'preparation' },
+                    { name: 'Voting open', value: 'voting-open' },
+                    { name: 'Closing soon', value: 'final' },
+                ),
         )
         .addBooleanOption(option =>
             option.setName('test').setDescription('Send a labelled preview only to yourself, at any time'),
@@ -37,15 +41,27 @@ export const reminderSend = {
                 await interaction.editReply('Run this command in the configured Selene - Atreides server.');
                 return;
             }
-            const kind = interaction.options.getString('kind') === 'final' ? 'final' : 'voting-open';
+            const requested = interaction.options.getString('kind') ?? 'voting-open';
+            const kind = reminderKinds.find(value => value === requested);
+            if (!kind) {
+                await interaction.editReply('Unknown reminder type. Check the registered command options.');
+                return;
+            }
+            const preparation = kind === 'preparation';
             if (interaction.options.getBoolean('test') === true) {
-                const payload = buildReminderMessage(interaction.user.displayName, kind);
-                payload.content = `**TEST PREVIEW — this does not confirm voting is open.**\n${payload.content}`;
+                const now = new Date();
+                const payload = preparation
+                    ? buildPreparationMessage(now)
+                    : buildReminderMessage(interaction.user.displayName, kind, now);
+                const heading = preparation
+                    ? 'TEST PREVIEW — Friday preparation'
+                    : 'TEST PREVIEW — this does not confirm voting is open.';
+                payload.content = `**${heading}**\n${payload.content}`;
                 try {
                     const message = await interaction.user.send(payload);
-                    const window = votingWindow();
+                    const window = votingWindow(now);
                     try {
-                        await addReminderReactions(message, {
+                        await trackReminder(message, kind, {
                             guildId,
                             userId: interaction.user.id,
                             channelId: message.channelId,
@@ -55,12 +71,16 @@ export const reminderSend = {
                         });
                     } catch {
                         await interaction.editReply(
-                            'Test DM sent, but its reactions could not be set up. Check the bot storage and connection before retrying.',
+                            preparation
+                                ? 'Test DM sent, but automatic cleanup could not be set up. Check the bot storage.'
+                                : 'Test DM sent, but its reactions could not be set up. Check the bot storage and connection before retrying.',
                         );
                         return;
                     }
                     await interaction.editReply(
-                        'Test DM sent only to you. Try ✅ or 💤 in the DM; test reactions do not change your real reminder settings. No cycle delivery was recorded.',
+                        preparation
+                            ? 'Friday preview sent only to you. No server message was posted and no role was pinged.'
+                            : 'Test DM sent only to you. Try ✅ or 💤 in the DM. Test reactions do not change your real reminder settings. No cycle delivery was recorded.',
                     );
                 } catch {
                     await interaction.editReply(
@@ -75,11 +95,24 @@ export const reminderSend = {
             } catch (error) {
                 logError('Reminder delivery failed', error);
                 await interaction.editReply(
-                    'Could not confirm reminder delivery. Voting must be within its scheduled window. Use /reminder-check to verify the leader roster, or /reminder-send test:true for a preview.',
+                    `Could not confirm reminder delivery. ${preparation ? 'The role ping can only be posted on Friday (Europe/Amsterdam).' : 'Voting must be within its scheduled window.'} Use /reminder-check to check the channel and leader role, or /reminder-send kind:${kind} test:true for a preview.`,
                 );
                 return;
             }
-            // Keep confirmation failures separate: delivery has already succeeded.
+            // Keep confirmation failures separate from delivery.
+            if (preparation) {
+                if (message.sent)
+                    await interaction.editReply('Friday discussion posted with the guild leader role ping.');
+                else if (message.skipped)
+                    await interaction.editReply(
+                        'The Friday role ping was already attempted this cycle. No duplicate was posted.',
+                    );
+                else
+                    await interaction.editReply(
+                        'Could not confirm the Friday role ping. Check the channel and server logs. The bot will not retry this post.',
+                    );
+                return;
+            }
             await interaction.editReply({
                 content: `Leader DMs: ${message.sent} sent, ${message.skipped} already attempted this cycle, ${message.optedOut} opted out, ${message.suppressed} skipped because they voted or snoozed, ${message.failed.length} failed or uncertain. ${message.controlsFailed.length} delivered DMs had reaction setup problems. Failed attempts are not retried automatically.${message.failed.length || message.controlsFailed.length ? ' Check the server logs for recipient IDs.' : ''}`,
                 allowedMentions: { parse: [] },

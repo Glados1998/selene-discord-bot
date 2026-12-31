@@ -1,4 +1,5 @@
 /** Process entry point: validate configuration, connect, start scheduling, and drain on shutdown. */
+import { scheduleSummary } from './reminders/schedule.js';
 import { logError } from './errors.js';
 import 'dotenv/config';
 import { createBot } from './bot.js';
@@ -32,7 +33,7 @@ async function main(): Promise<void> {
     });
     client.once(Events.ClientReady, () => {
         if (schedule) {
-            console.log(`Reminders enabled (Europe/Amsterdam): Sunday 21:00, Monday ${schedule!.mondayTime}.`);
+            console.log(`Reminders enabled (Europe/Amsterdam): ${scheduleSummary(schedule)}.`);
         } else {
             console.log('Automatic reminders are disabled; cycle DM cleanup remains active.');
         }

@@ -1,7 +1,8 @@
-import { Collection, type Client } from 'discord.js';
-import type { buildReminderMessage } from '../src/reminders/send.js';
+import { ChannelType, PermissionsBitField, PermissionFlagsBits, Collection, type Client } from 'discord.js';
+import type { buildPreparationMessage, buildReminderMessage } from '../src/reminders/send.js';
 export type ReminderPayload = ReturnType<typeof buildReminderMessage>;
 export const config = { guildId: '123456789012345678', roleId: '234567890123456789' };
+export const channelConfig = { ...config, channelId: '345678901234567890' };
 export function fixture(roleId: string | null = config.roleId) {
     const payloads: { id: string; payload: ReminderPayload }[] = [];
     const reactions: string[] = [];
@@ -27,14 +28,27 @@ export function fixture(roleId: string | null = config.roleId) {
             },
         ]),
     );
+    const posts: ReturnType<typeof buildPreparationMessage>[] = [];
+    const permissions = new PermissionsBitField([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages]);
+    const channel = {
+        id: channelConfig.channelId,
+        guildId: config.guildId,
+        type: ChannelType.GuildText,
+        permissionsFor: () => permissions,
+        send: async (payload: ReturnType<typeof buildPreparationMessage>) => {
+            posts.push(payload);
+        },
+    };
+    const role = roleId ? { id: roleId, mentionable: true } : null;
     const client = {
         guilds: {
             fetch: async () => ({
                 id: config.guildId,
-                roles: { fetch: async () => (roleId ? { id: roleId } : null) },
-                members: { fetch: async () => members },
+                roles: { fetch: async () => role },
+                channels: { fetch: async (id: string) => (id === channel.id ? channel : null) },
+                members: { fetch: async () => members, fetchMe: async () => ({}) },
             }),
         },
     } as unknown as Client;
-    return { client, payloads, members, reactions };
+    return { client, payloads, members, reactions, role, channel, permissions, posts };
 }

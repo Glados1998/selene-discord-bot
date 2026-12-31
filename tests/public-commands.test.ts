@@ -7,8 +7,13 @@ import { votingWindow, displayTime, finalReminder } from '../src/reminders/sched
 
 const now = new Date('2026-10-16T12:00:00Z');
 test('public schedule renders configured reminders and voting dates as localized timestamps', () => {
-    const message = buildScheduleMessage({ mondayTime: '20:15' }, now);
-    for (const date of ['2026-10-18T19:00:00Z', '2026-10-19T18:15:00Z', '2026-10-20T04:00:00Z']) {
+    const message = buildScheduleMessage({ fridayTime: '19:30', mondayTime: '20:15' }, now);
+    for (const date of [
+        '2026-10-16T17:30:00Z',
+        '2026-10-18T19:00:00Z',
+        '2026-10-19T18:15:00Z',
+        '2026-10-20T04:00:00Z',
+    ]) {
         assert.ok(message.includes(displayTime(new Date(date))), date);
     }
     assert.match(message, /your timezone/);
@@ -17,7 +22,7 @@ test('public schedule renders configured reminders and voting dates as localized
 test('disabled reminders retain localized voting information', () => {
     const message = buildScheduleMessage(undefined, now);
     assert.match(message, /Automatic reminders are currently disabled/);
-    assert.doesNotMatch(message, /Next preparation|Final reminder/);
+    assert.doesNotMatch(message, /Friday preparation|Final reminder/);
     assert.ok(message.includes(displayTime(new Date('2026-10-18T19:00:00Z'))));
 });
 

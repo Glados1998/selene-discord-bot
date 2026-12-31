@@ -1,8 +1,14 @@
 /** Wall-clock scheduling uses Amsterdam time, independent of the host timezone and UTC offset. */
 export const REMINDER_TIME_ZONE = 'Europe/Amsterdam';
-export type ScheduledReminderKind = 'voting-open' | 'final';
+export const reminderKinds = ['preparation', 'voting-open', 'final'] as const;
+export type ScheduledReminderKind = (typeof reminderKinds)[number];
 export interface ScheduleConfig {
+    fridayTime: string;
     mondayTime: string;
+}
+
+export function scheduleSummary(config: ScheduleConfig): string {
+    return `Friday ${config.fridayTime}, Sunday 21:00, Monday ${config.mondayTime}`;
 }
 
 const localClock = new Intl.DateTimeFormat('en-GB', {
@@ -21,6 +27,7 @@ export function dueReminders(now: Date, config: ScheduleConfig) {
     const parts = Object.fromEntries(localClock.formatToParts(now).map(part => [part.type, part.value]));
     const minuteOfDay = Number(parts.hour) * 60 + Number(parts.minute);
     const slots: { weekday: string; time: string; kind: ScheduledReminderKind }[] = [
+        { weekday: 'Fri', time: config.fridayTime, kind: 'preparation' },
         { weekday: 'Sun', time: '21:00', kind: 'voting-open' },
         { weekday: 'Mon', time: config.mondayTime, kind: 'final' },
     ];
@@ -80,6 +87,14 @@ export function votingWindow(now: Date = new Date()) {
 /** Latest Tuesday 06:00 closing; votingWindow advances at the exact closing instant. */
 export function latestCycleClosing(now: Date = new Date()): Date {
     return localInstant(addDays(localCalendar(votingWindow(now).closes), -7), '06:00');
+}
+
+export function isPreparationDay(now: Date): boolean {
+    return localCalendar(now).getUTCDay() === 5;
+}
+
+export function preparationReminder(now: Date, time: string): Date {
+    return localInstant(addDays(localCalendar(votingWindow(now).opens), -2), time);
 }
 
 export function finalReminder(now: Date, time: string): Date {

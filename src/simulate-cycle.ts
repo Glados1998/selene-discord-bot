@@ -5,11 +5,17 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client, Events, GatewayIntentBits, Partials, Routes, type ClientEvents } from 'discord.js';
-import { loadDeploymentConfig, loadCommandAccessConfig, loadReminderConfig, loadScheduleConfig } from './config.js';
+import {
+    loadDeploymentConfig,
+    loadCommandAccessConfig,
+    loadReminderConfig,
+    loadScheduleConfig,
+    reminderTimes,
+} from './config.js';
 import { createScheduler } from './reminders/scheduler.js';
-import { finalReminder, votingWindow, displayTime } from './reminders/schedule.js';
-import { buildReminderMessage, deliverLeaderDMs } from './reminders/send.js';
-import { handleReminderReaction } from './reminders/reactions.js';
+import { preparationReminder, finalReminder, votingWindow, displayTime } from './reminders/schedule.js';
+import { buildPreparationMessage, buildReminderMessage, deliverLeaderDMs } from './reminders/send.js';
+import { handleReminderReaction, trackReminder } from './reminders/reactions.js';
 import { ReactionStore } from './reminders/reaction-store.js';
 import { DeliveryStore } from './reminders/delivery-store.js';
 import { cleanupPreviousCycles } from './reminders/cleanup.js';
@@ -30,6 +36,7 @@ async function run() {
     ) {
         throw new DiagnosticError('Use the dedicated test application and guild with automatic reminders disabled.');
     }
+    const schedule = reminderTimes();
     const client = new Client({
         intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.DirectMessageReactions],
         partials: [Partials.Channel, Partials.Message, Partials.Reaction, Partials.User],
@@ -64,12 +71,12 @@ async function run() {
         const messages = new ReactionStore(directory);
         const deliveries = new DeliveryStore(directory + '/claims');
         const window = votingWindow();
-        const mondayTime = process.env.MONDAY_REMINDER_TIME ?? '20:00';
-        const final = finalReminder(window.opens, mondayTime);
-        let simulatedNow = window.opens;
+        const final = finalReminder(window.opens, schedule.mondayTime);
+        let simulatedNow = preparationReminder(window.opens, schedule.fridayTime);
         const start = Date.now();
-        const checkAt = new Date(start + 90_000);
-        const closeAt = new Date(start + 135_000);
+        const openAt = new Date(start + 5_000);
+        const checkAt = new Date(start + 95_000);
+        const closeAt = new Date(start + 140_000);
         const pending = new Set<Promise<void>>();
         let errors = 0;
         let reactions = 0;
@@ -118,15 +125,36 @@ async function run() {
                 );
             return payload;
         };
+        let preparationSent = false;
         let openingSent = false;
         let finalChecked = false;
         const scheduler = createScheduler({
             guildId,
-            schedule: { mondayTime },
+            schedule,
             isReady: () => client.isReady(),
             now: () => simulatedNow,
             claim: key => deliveries.claim(key),
             prepare: async kind => async () => {
+                if (kind === 'preparation') {
+                    const preview = buildPreparationMessage(simulatedNow);
+                    preview.content = label + preview.content.replace(displayTime(window.opens), displayTime(openAt));
+                    const message = await tester.send(preview);
+                    await trackReminder(
+                        message,
+                        kind,
+                        {
+                            guildId,
+                            userId: tester.id,
+                            channelId: message.channelId,
+                            opens: window.opens.getTime(),
+                            closes: window.closes.getTime(),
+                            test: true,
+                        },
+                        messages,
+                    );
+                    preparationSent = true;
+                    return;
+                }
                 const result = await deliverLeaderDMs(
                     [tester],
                     guildId,
@@ -151,6 +179,11 @@ async function run() {
         console.log('Test owner verified. Isolated run', directory);
         try {
             abort.signal.throwIfAborted();
+            await scheduler.tick();
+            if (!preparationSent) throw new DiagnosticError('Preparation was not delivered.');
+            console.log('Private Friday preview sent. Opening in 5 seconds.');
+            await waitUntil(openAt);
+            simulatedNow = window.opens;
             await scheduler.tick();
             if (!openingSent) throw new DiagnosticError('Opening was not delivered.');
             console.log('Opening DM sent. Final check in 90 seconds, cleanup in 135 seconds.');

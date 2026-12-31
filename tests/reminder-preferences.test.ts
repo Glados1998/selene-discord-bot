@@ -42,10 +42,11 @@ async function command(store: ReactionStore, action: string) {
     return reply;
 }
 
-test('leaders can privately disable both reminders across restarts and cycles, then resume without a lost claim', async context => {
+test('leaders can privately disable voting DMs across restarts and cycles, then resume without a lost claim', async context => {
     const { client, payloads, store, claims, directory } = await setup(context);
     assert.match(await command(store, 'status'), /DMs are on/);
-    for (const action of ['off', 'off', 'status']) assert.match(await command(store, action), /DMs are off/);
+    for (const action of ['off', 'off', 'status'])
+        assert.match(await command(store, action), /DMs are off.*Friday’s role ping/);
     const restarted = new ReactionStore(directory);
     assert.equal(await restarted.remindersEnabled(config.guildId, 'other'), true);
     assert.equal(await restarted.remindersEnabled('another-guild', 'leader'), true);

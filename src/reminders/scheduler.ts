@@ -67,7 +67,7 @@ export function createScheduler(options: SchedulerOptions) {
                 await deliver();
                 console.log(`Scheduled reminder processed: ${occurrence.key}`);
             } catch (error) {
-                report(`Delivery failed for ${occurrence.key}. Check DM logs before any manual send`, error);
+                report(`Delivery failed for ${occurrence.key}. Check delivery logs before any manual send`, error);
             }
         }
     }

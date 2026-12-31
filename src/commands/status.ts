@@ -1,9 +1,10 @@
+import { scheduleSummary } from '../reminders/schedule.js';
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { deliveryStore } from '../reminders/delivery-store.js';
 import { formatReport } from '../reminders/history.js';
 import { loadRetentionCycles, loadReminderConfig, loadScheduleConfig } from '../config.js';
-import { resolveReminderTarget } from '../reminders/target.js';
+import { resolvePreparationTarget, resolveReminderTarget } from '../reminders/target.js';
 
 /** Checks connectivity and reminder prerequisites without sending a notification. */
 export const status = {
@@ -23,7 +24,7 @@ export const status = {
             const schedule = loadScheduleConfig();
             lines.push(
                 schedule
-                    ? `Configured schedule (Europe/Amsterdam): Sunday 21:00, Monday ${schedule.mondayTime}`
+                    ? `Configured schedule (Europe/Amsterdam): ${scheduleSummary(schedule)}`
                     : 'Automatic reminders: disabled',
             );
         } catch {
@@ -35,6 +36,12 @@ export const status = {
         } catch {
             // Do not expose raw API errors or configuration values in Discord.
             lines.push('Reminder target: check failed; run /reminder-check for details');
+        }
+        try {
+            await resolvePreparationTarget(interaction.client, loadReminderConfig());
+            lines.push('Friday role ping: ready');
+        } catch {
+            lines.push('Friday role ping unavailable. Run /reminder-check for details.');
         }
         try {
             // Use a unique directory, never a delivery claim, so diagnostics cannot
@@ -60,7 +67,7 @@ export const status = {
             if (reports.length) lines.push(...reports.map(formatReport));
             else lines.push('No completed runs recorded.');
             if (unreadable) lines.push(`Unreadable reports: ${unreadable}`);
-            lines.push('Sent means Discord accepted the DM. It does not confirm the recipient read it.');
+            lines.push('Discord acceptance does not confirm anyone read a message.');
         } catch {
             lines.push('Delivery history unavailable. Check storage and retention settings.');
         }

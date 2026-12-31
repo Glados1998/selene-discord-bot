@@ -1,18 +1,23 @@
 import type { Message, MessageReaction, PartialMessageReaction, User, PartialUser } from 'discord.js';
 import { logError } from '../errors.js';
-import { votingWindow } from './schedule.js';
+import { votingWindow, type ScheduledReminderKind } from './schedule.js';
 import { reactionStore, type ReactionStore, type ReminderMessage, type ReminderChoice } from './reaction-store.js';
 
 export const reminderReactions = { voted: '✅', snoozed: '💤' } as const;
 export const reactionInstructions =
     'React below:\n✅ **I voted** — skip my remaining reminders this cycle.\n💤 **Snooze this cycle** — no more reminders until the next cycle.\nChoose one. To change your choice, remove your selected reaction first, then add the other.';
 
-/** Save ownership before adding reactions so a click can always be attributed safely. */
-export async function addReminderReactions(
+/** Track every DM for cleanup. Only voting messages accept choices. */
+export async function trackReminder(
     message: Message,
+    kind: ScheduledReminderKind,
     binding: ReminderMessage,
     store: ReactionStore = reactionStore,
 ) {
+    if (kind === 'preparation') {
+        await store.bind(message.id, { ...binding, reactable: false });
+        return;
+    }
     await store.bind(message.id, binding);
     for (const emoji of Object.values(reminderReactions)) await message.react(emoji);
 }

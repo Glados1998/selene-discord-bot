@@ -52,6 +52,7 @@ test('preview and pruning agree, preserving unresolved DMs, settings, active cla
     const { root, store, deliveries, claims, reactions } = await setup(context);
     const oldKey = `${guild}-dm-${old}-voting-open-${user}`;
     const retained = [
+        `${guild}-channel-${recent}-preparation`,
         `${guild}-dm-${recent}-final-${user}`,
         `${guild}-dm-${future}-voting-open-${user}`,
         `${guild}-2026-10-26-final`,
@@ -62,6 +63,7 @@ test('preview and pruning agree, preserving unresolved DMs, settings, active cla
     ];
     for (const key of [
         oldKey,
+        `${guild}-channel-${old}-preparation`,
         `${guild}-2026-10-19-final`,
         `${guild}-2026-10-18-voting-open`,
         `${guild}-2026-10-16-preparation`,
@@ -101,7 +103,7 @@ test('preview and pruning agree, preserving unresolved DMs, settings, active cla
     const before = await maintainHistory(guild, new Date(closing.getTime() - 1), 1, 'prune', root);
     assert.deepEqual(before.counts, { claims: 0, history: 0, selections: 0, choices: 0 });
     const preview = await maintainHistory(guild, closing, 1, 'preview', root);
-    assert.deepEqual(preview.counts, { claims: 4, history: 1, selections: 2, choices: 1 });
+    assert.deepEqual(preview.counts, { claims: 5, history: 1, selections: 2, choices: 1 });
     assert.equal(await deliveries.claim(oldKey), false);
     assert.equal(await store.choice(guild, user, old), 'voted');
     assert.deepEqual(await maintainHistory(guild, closing, 1, 'prune', root), preview);

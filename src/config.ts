@@ -29,22 +29,28 @@ export function loadDeploymentConfig(env: Environment = process.env) {
 }
 
 export function loadReminderConfig(env: Environment = process.env) {
+    // Validate the channel only for Friday delivery so a missing channel cannot stop voting DMs.
+    const channelId = env.REMINDER_CHANNEL_ID?.trim();
     return {
         guildId: snowflake(env, 'GUILD_ID'),
         roleId: snowflake(env, 'GUILD_LEADER_ROLE_ID'),
+        ...(channelId ? { channelId } : {}),
     };
 }
 
 function eveningTime(env: Environment, name: string): string {
-    const value = required(env, name);
+    const value = env[name]?.trim() ?? '20:00';
     if (!/^(1[8-9]|2[0-2]):[0-5]\d$/.test(value)) {
         throw new DiagnosticError(`${name} must be an evening time between 18:00 and 22:59 (HH:MM).`);
     }
     return value;
 }
 
-function finalReminderTime(env: Environment): string {
-    return eveningTime({ ...env, MONDAY_REMINDER_TIME: env.MONDAY_REMINDER_TIME ?? '20:00' }, 'MONDAY_REMINDER_TIME');
+export function reminderTimes(env: Environment = process.env) {
+    return {
+        fridayTime: eveningTime(env, 'FRIDAY_REMINDER_TIME'),
+        mondayTime: eveningTime(env, 'MONDAY_REMINDER_TIME'),
+    };
 }
 
 export function loadScheduleConfig(env: Environment = process.env) {
@@ -55,7 +61,7 @@ export function loadScheduleConfig(env: Environment = process.env) {
     if (enabled === 'false') return undefined;
     return {
         ...loadReminderConfig(env),
-        mondayTime: finalReminderTime(env),
+        ...reminderTimes(env),
     };
 }
 

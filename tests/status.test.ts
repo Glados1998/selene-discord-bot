@@ -38,6 +38,7 @@ test('status is private, checks prerequisites, and leaves no delivery claims', a
                     roles: { fetch: async () => ({ id: settings.GUILD_LEADER_ROLE_ID, mentionable: true }) },
                     channels: {
                         fetch: async () => ({
+                            guildId: settings.GUILD_ID,
                             type: ChannelType.GuildText,
                             permissionsFor: () =>
                                 new PermissionsBitField([
@@ -47,6 +48,7 @@ test('status is private, checks prerequisites, and leaves no delivery claims', a
                         }),
                     },
                     members: {
+                        fetchMe: async () => ({}),
                         fetch: async () =>
                             new Collection([
                                 [
@@ -76,6 +78,7 @@ test('status is private, checks prerequisites, and leaves no delivery claims', a
         assert.match(replies[0]!.content, /Gateway latency: 42 ms/);
         assert.match(replies[0]!.content, /Automatic reminders: disabled/);
         assert.match(replies[0]!.content, /DM recipients: ready/);
+        assert.match(replies[0]!.content, /Friday role ping: ready/);
         assert.match(replies[0]!.content, /storage: writable/);
         assert.deepEqual(replies[0]!.allowedMentions, { parse: [] });
         assert.deepEqual(await readdir('data/reminder-deliveries'), ['history']);

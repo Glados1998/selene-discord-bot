@@ -1,6 +1,12 @@
 import { MessageFlags, SlashCommandBuilder, type ChatInputCommandInteraction } from 'discord.js';
 import { loadScheduleConfig } from '../config.js';
-import { displayTime, votingWindow, finalReminder, type ScheduleConfig } from '../reminders/schedule.js';
+import {
+    displayTime,
+    votingWindow,
+    preparationReminder,
+    finalReminder,
+    type ScheduleConfig,
+} from '../reminders/schedule.js';
 
 export function buildScheduleMessage(schedule: ScheduleConfig | undefined, now: Date = new Date()): string {
     const window = votingWindow(now);
@@ -14,8 +20,9 @@ export function buildScheduleMessage(schedule: ScheduleConfig | undefined, now: 
         ...(schedule
             ? [
                   '**Reminders**',
-                  `• Voting window reminder: ${displayTime(window.opens)}.`,
-                  `• Final reminder: ${displayTime(finalReminder(now, schedule.mondayTime))}.`,
+                  `• Friday preparation (server role ping): ${displayTime(preparationReminder(now, schedule.fridayTime))}.`,
+                  `• Voting opens (DM): ${displayTime(window.opens)}.`,
+                  `• Final reminder (DM): ${displayTime(finalReminder(now, schedule.mondayTime))}.`,
               ]
             : ['Automatic reminders are currently disabled.']),
         '',

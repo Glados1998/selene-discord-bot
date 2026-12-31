@@ -7,12 +7,13 @@ import { recordNames } from './storage.js';
 
 // Match only formats written by this bot, including prior Friday slots and migrated choice flags.
 const dm = /^(\d+)-dm-(\d{13})-(?:preparation|voting-open|final)-\d+\.json$/;
+const announcement = /^(\d+)-channel-(\d{13})-preparation\.json$/;
 const slot = /^(\d+)-(\d{4}-\d{2}-\d{2})-(preparation|voting-open|final)\.json$/;
 const selection = /^(?:preview-(\d+)-\d+|(\d+))-\d+-(\d{13})\.json$/;
 const legacy = /^(\d+)-\d+-(\d{13})-(?:voted|snoozed)\.json$/;
 
 function claimOpening(name: string, guildId: string) {
-    const recipient = dm.exec(name);
+    const recipient = dm.exec(name) ?? announcement.exec(name);
     if (recipient?.[1] === guildId) return Number(recipient[2]);
     const scheduled = slot.exec(name);
     if (!scheduled || scheduled[1] !== guildId) return;

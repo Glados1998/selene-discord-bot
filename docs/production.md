@@ -6,11 +6,11 @@ Production will run on Railway. The supplied Selene - Atreides IDs are saved in 
 
 1. In the Discord Developer Portal, select the application matching `CLIENT_ID`. Use its Guild Install link with `bot` and `applications.commands` scopes to install into Selene - Atreides.
 2. In the production environment, set `GUILD_ID`, `ADMIN_ROLE_ID`, and `GUILD_LEADER_ROLE_ID` using IDs from Selene - Atreides. The same application/token can be used if this is the intended production bot. Keep the token in the host's secret/environment configuration, not in Git or chat.
-3. Enable Server Members Intent in Developer Portal → Bot so the bot can fetch all guild leaders. DM delivery does not require channel sending or role mention permissions. The bot itself does not require Administrator permission.
+3. Enable Server Members Intent in Developer Portal → Bot so the bot can fetch all guild leaders. Set `REMINDER_CHANNEL_ID` to the server text channel for Friday discussions. Check that the bot can view the channel, send messages there and mention the guild leader role. The bot itself does not require Administrator permission.
 4. Register the commands using the production environment (see commands below).
 5. In Discord's Server Settings → Integrations → this application, explicitly allow the specific admin role to use the bot's commands. Check for per-command overrides. Admin commands are disabled for ordinary members by default. The bot checks the exact admin role even for administrators and the server owner. Allow guild leaders to use `/reminders` and verify that members without that role cannot change preferences.
 6. Restart the bot after setting `ADMIN_ROLE_ID`. All commands are restricted to the configured server. `/status`, `/reminder-check`, and `/reminder-send` require the exact admin role. `/reminders` requires the guild leader role. `/schedule` and `/info` are public. A missing role ID prevents startup.
-7. Verify `/status` and `/reminder-check` with an admin-role member. Verify members without the admin role can use `/schedule` and `/info` but cannot execute administrator commands. First run `/reminder-send test:true` for a labelled DM only to yourself. `/reminder-send` sends real leader DMs during the voting window.
+7. Verify `/status` and `/reminder-check` with an admin-role member. Verify members without the admin role can use `/schedule` and `/info` but cannot execute administrator commands. First run `/reminder-send test:true` for a labelled DM only to yourself. A real Friday preparation message pings the guild leader role in the configured channel, including leaders who have turned off DMs. The post stays in the channel after Tuesday cleanup. Opening and final DMs can be sent during the voting window.
 
 Discord permission behavior: https://docs.discord.com/developers/interactions/application-commands#permissions
 
@@ -66,7 +66,7 @@ For a host without containers, use Node.js 22.18+ on the 22.x line or Node.js 24
 
 ## Verification and updates
 
-- Confirm the startup log shows the bot identity and Sunday 21:00, Monday 20:00, Europe/Amsterdam (or the configured Monday reminder time).
+- Confirm the startup log shows the bot identity and the Europe/Amsterdam schedule. The defaults are Friday 20:00, Sunday 21:00 and Monday 20:00. Review any existing `FRIDAY_REMINDER_TIME` and `MONDAY_REMINDER_TIME` overrides before starting the bot.
 - Check the correct guild leader role and human recipient count with `/reminder-check`.
 - Confirm the first automatic reminder at its scheduled time.
 - Retain the persistent volume when updating; do not run `docker compose down -v` unless intentionally deleting delivery history.
@@ -80,7 +80,7 @@ Hosts and storage do not automatically migrate from the development machine.
 
 ## DM rollout verification
 
-Re-register commands after this change to expose the `test` option. Enable Server Members Intent before restarting. Keep the existing persistent delivery directory. Confirm `/reminder-check` counts the expected human leaders, then run `/reminder-send test:true` and inspect your DM. During the voting window, verify real delivery and that a repeat invocation reports skipped recipients. Check that no channel ping appears and blocked DMs are reported without stopping other deliveries. Local tests do not verify these live Discord behaviors.
+Re-register commands to expose the Friday preparation choice. Use `/reminder-send kind:preparation test:true` for a private preview with no role mention. Confirm the Friday target and permissions with `/reminder-check`. Enable Server Members Intent before restarting. Keep the existing persistent delivery directory. Confirm `/reminder-check` counts the expected human leaders, then run `/reminder-send test:true` and inspect your DM. During the voting window, verify real delivery and that a repeat invocation reports skipped recipients. Check that voting DMs produce no channel ping and blocked DMs are reported without stopping other deliveries. Local tests do not verify these live Discord behaviors.
 
 
 ### Leader DM preferences

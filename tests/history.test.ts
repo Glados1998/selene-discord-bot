@@ -7,7 +7,7 @@ import { DeliveryStore } from '../src/reminders/delivery-store.js';
 import { DeliveryHistory, formatReport } from '../src/reminders/history.js';
 import { ReactionStore } from '../src/reminders/reaction-store.js';
 import { prepareReminder, sendReminder } from '../src/reminders/send.js';
-import { config, fixture } from './reminder-fixture.js';
+import { channelConfig, config, fixture } from './reminder-fixture.js';
 
 const sunday = new Date('2026-10-18T19:00:00Z');
 const monday = new Date('2026-10-19T18:00:00Z');
@@ -70,4 +70,55 @@ test('bad history is isolated, and recording failures cannot cause a second DM',
         /Could not save reminder delivery report/,
     );
     assert.doesNotMatch(JSON.stringify(errors.mock.calls.map(call => call.arguments)), /private data/);
+});
+
+test('one Friday role ping per cycle leaves voting DMs and cleanup independent', async context => {
+    const { client, members, store, preferences, reactions, posts, payloads } = await setup(context);
+    members.delete('blocked');
+    await preferences.setRemindersEnabled(config.guildId, 'leader', false);
+    const friday = new Date('2026-10-16T18:00:00Z');
+    const scheduled = await prepareReminder(client, channelConfig, 'preparation', friday, store, preferences);
+    assert.equal(posts.length, 0);
+    assert.equal((await sendReminder(client, channelConfig, 'preparation', friday, store, preferences)).sent, 1);
+    assert.equal((await scheduled()).skipped, 1);
+    assert.equal(posts.length, 1);
+    assert.ok(posts[0]!.content.startsWith(`<@&${config.roleId}>`));
+    assert.deepEqual(posts[0]!.allowedMentions, { parse: [], roles: [config.roleId], users: [], repliedUser: false });
+    assert.deepEqual(payloads, []);
+    assert.deepEqual(reactions, []);
+    assert.deepEqual(await preferences.messageIds(), []);
+    const { reports, unreadable } = await store.history.recent(config.guildId);
+    assert.equal(unreadable, 0);
+    assert.equal(reports.length, 2);
+    for (const report of reports) {
+        assert.equal(report.opens, sunday.getTime());
+        assert.match(formatReport(report), /Friday role ping/);
+        assert.doesNotMatch(formatReport(report), /opted out|reaction/);
+    }
+    await preferences.setRemindersEnabled(config.guildId, 'leader', true);
+    assert.equal((await sendReminder(client, config, 'voting-open', sunday, store, preferences)).sent, 1);
+    assert.equal((await sendReminder(client, config, 'final', monday, store, preferences)).sent, 1);
+    assert.deepEqual(reactions, ['✅', '💤', '✅', '💤']);
+    assert.equal(posts.length, 1);
+    const nextFriday = new Date('2026-10-23T18:00:00Z');
+    const next = await prepareReminder(client, channelConfig, 'preparation', nextFriday, store, preferences);
+    assert.equal((await next()).sent, 1);
+    assert.equal(posts.length, 2);
+});
+
+test('missing permissions leave Friday recoverable, uncertain channel sends stay claimed', async context => {
+    const { client, role, channel, store, preferences, payloads } = await setup(context);
+    const friday = new Date('2026-10-16T18:00:00Z');
+    const attempt = () => sendReminder(client, channelConfig, 'preparation', friday, store, preferences);
+    role!.mentionable = false;
+    await assert.rejects(attempt(), /permission to mention/);
+    role!.mentionable = true;
+    const post = context.mock.method(channel, 'send', async () => {
+        throw new Error('uncertain');
+    });
+    assert.deepEqual((await attempt()).failed, [channel.id]);
+    assert.match(formatReport((await store.history.recent(config.guildId)).reports[0]!), /failed or uncertain/);
+    assert.equal((await attempt()).skipped, 1);
+    assert.equal(post.mock.callCount(), 1);
+    assert.deepEqual(payloads, []);
 });

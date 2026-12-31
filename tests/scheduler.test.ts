@@ -11,7 +11,7 @@ import { ReactionStore } from '../src/reminders/reaction-store.js';
 import { config, fixture } from './reminder-fixture.js';
 import { buildReminderMessage, prepareReminder } from '../src/reminders/send.js';
 
-const schedule = { mondayTime: '20:00' };
+const schedule = { fridayTime: '20:00', mondayTime: '20:00' };
 const env = {
     REMINDERS_ENABLED: 'true',
     GUILD_ID: '123456789012345678',
@@ -24,17 +24,19 @@ const env = {
 test('schedule validates enabled settings and can be disabled without reminder configuration', () => {
     assert.equal(loadScheduleConfig({}), undefined);
     assert.equal(loadScheduleConfig({ REMINDERS_ENABLED: 'false' }), undefined);
-    assert.equal(loadScheduleConfig({ ...env, FRIDAY_REMINDER_TIME: undefined })?.mondayTime, '20:00');
-    for (const key of ['MONDAY_REMINDER_TIME']) {
-        for (const value of ['', '20:60', '8pm']) {
+    assert.equal(loadScheduleConfig({ ...env, FRIDAY_REMINDER_TIME: undefined })?.fridayTime, '20:00');
+    for (const key of ['FRIDAY_REMINDER_TIME', 'MONDAY_REMINDER_TIME']) {
+        for (const value of ['', '17:59', '23:00', '20:60', '8pm']) {
             assert.throws(() => loadScheduleConfig({ ...env, [key]: value }), new RegExp(key));
         }
     }
     assert.throws(() => loadScheduleConfig({ REMINDERS_ENABLED: 'yes' }), /REMINDERS_ENABLED/);
 });
 
-test('both slots follow Amsterdam winter and summer time, including weeks after DST transitions', () => {
+test('all slots follow Amsterdam winter and summer time, including weeks after DST transitions', () => {
     for (const [date, kind] of [
+        ['2026-10-09T18:00:00Z', 'preparation'],
+        ['2026-10-30T19:00:00Z', 'preparation'],
         ['2026-10-11T19:00:00Z', 'voting-open'],
         ['2026-10-12T18:00:00Z', 'final'],
         ['2026-11-01T20:00:00Z', 'voting-open'],
@@ -135,7 +137,7 @@ test('scheduler never sends when durable storage fails', async () => {
     await scheduler.stop();
 });
 
-test('scheduled messages describe each phase and disable all mentions', () => {
+test('voting DMs describe each phase and disable all mentions', () => {
     for (const kind of ['voting-open', 'final'] as const) {
         const message = buildReminderMessage(env.GUILD_LEADER_ROLE_ID, kind);
         assert.deepEqual(message.allowedMentions.roles, []);
@@ -154,8 +156,13 @@ test('final reminder defaults to Monday evening and never runs on Tuesday', () =
     assert.deepEqual(dueReminders(new Date('2026-10-20T17:00:00Z'), schedule), []);
 });
 
-test('Friday no longer sends a preparation DM', () => {
-    assert.deepEqual(dueReminders(new Date('2026-10-23T18:00:00Z'), schedule), []);
+test('Friday uses the configured local time and catches up for one hour', () => {
+    const custom = loadScheduleConfig({ ...env, FRIDAY_REMINDER_TIME: '21:15' })!;
+    const due = (time: string) => dueReminders(new Date('2026-10-23T' + time + 'Z'), custom);
+    assert.deepEqual(due('19:14:59'), []);
+    assert.deepEqual(due('19:15:00'), [{ kind: 'preparation', key: '2026-10-23-preparation' }]);
+    assert.deepEqual(due('20:14:59'), due('19:15:00'));
+    assert.deepEqual(due('20:15:00'), []);
 });
 
 test('roster outages back off without claiming the slot, then recover exactly once across restarts', async context => {

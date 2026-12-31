@@ -1,15 +1,33 @@
 /** Shared manual/scheduled delivery. Text is conditional because game outcomes are not queried. */
 import { DiagnosticError, logError } from '../errors.js';
 import { escapeMarkdown, type Client, type GuildMember } from 'discord.js';
-import { resolveReminderTarget, type ReminderConfig } from './target.js';
-import { displayTime, votingWindow, type ScheduledReminderKind } from './schedule.js';
+import { resolvePreparationTarget, resolveReminderTarget, type ReminderConfig } from './target.js';
+import { displayTime, isPreparationDay, votingWindow, type ScheduledReminderKind } from './schedule.js';
 
 import { reactionStore, type ReactionStore } from './reaction-store.js';
-import { addReminderReactions, reactionInstructions } from './reactions.js';
+import { trackReminder, reactionInstructions } from './reactions.js';
 import { deliveryStore, type DeliveryStore } from './delivery-store.js';
 import type { DeliveryReport } from './history.js';
 
 type DeliveryState = Pick<DeliveryStore, 'claim'> & Partial<Pick<DeliveryStore, 'history'>>;
+
+type VotingReminderKind = Exclude<ScheduledReminderKind, 'preparation'>;
+
+/** Only real channel delivery supplies a role. Previews and simulations cannot ping anyone. */
+export function buildPreparationMessage(now: Date, roleId?: string) {
+    const window = votingWindow(now);
+    const opening = now >= window.opens ? votingWindow(window.closes).opens : window.opens;
+    return {
+        content: [
+            roleId ? `<@&${roleId}>` : '@Guild Leaders',
+            '**🏛️ Landsraad — Votes on the next decrees will open soon**',
+            'Which decrees would make the biggest difference for your members this cycle?',
+            'We’d love to hear what comes up in discussions within your guild. Feel free to share your priorities here so we can decide together which decrees to support as House Atreides.',
+            `If Atreides wins against the Harkonnen, voting is scheduled to open ${displayTime(opening)}.`,
+        ].join('\n\n'),
+        allowedMentions: { parse: [] as [], roles: roleId ? [roleId] : [], users: [], repliedUser: false },
+    };
+}
 
 const messages = {
     'voting-open':
@@ -19,12 +37,13 @@ const messages = {
 
 export function buildReminderMessage(
     displayName: string,
-    kind: ScheduledReminderKind = 'voting-open',
+    kind: VotingReminderKind = 'voting-open',
     now: Date = new Date(),
 ) {
     const window = votingWindow(now);
+    const body = `${messages[kind]}\n\nVoting closes: ${displayTime(window.closes)}\n\n${reactionInstructions}`;
     return {
-        content: `Hello ${escapeMarkdown(displayName)},\n\n${messages[kind]}\n\nVoting closes: ${displayTime(window.closes)}\n\n${reactionInstructions}\n\nManage future DMs with \`/reminders\` in the server.`,
+        content: `Hello ${escapeMarkdown(displayName)},\n\n${body}\n\nManage future DMs with \`/reminders\` in the server.`,
         // Names cannot trigger mentions.
         allowedMentions: { parse: [] as [], roles: [], users: [], repliedUser: false },
     };
@@ -53,14 +72,39 @@ export async function prepareReminder(
     source: DeliveryReport['source'] = 'scheduled',
 ) {
     const window = votingWindow(now);
-    if (now < window.opens || now >= window.closes) {
-        throw new DiagnosticError(
-            'Voting is outside the scheduled window. Use /reminder-send test:true for a private preview.',
-        );
+    let deliver: () => Promise<ReturnType<typeof emptyResult>>;
+    if (kind === 'preparation') {
+        if (!isPreparationDay(now))
+            throw new DiagnosticError('Preparation reminders can only be sent on Friday in Europe/Amsterdam.');
+        const { channel, role } = await resolvePreparationTarget(client, config);
+        deliver = async () => {
+            const result = emptyResult();
+            // The same server-wide claim protects manual and scheduled sends, even if the channel changes.
+            const key = `${config.guildId}-channel-${window.opens.getTime()}-preparation`;
+            if (!(await store.claim(key))) {
+                result.skipped++;
+                return result;
+            }
+            try {
+                await channel.send(buildPreparationMessage(now, role.id));
+                result.sent++;
+            } catch (error) {
+                logError('Could not confirm Friday role ping', error);
+                result.failed.push(channel.id);
+            }
+            return result;
+        };
+    } else {
+        if (now < window.opens || now >= window.closes) {
+            throw new DiagnosticError(
+                'Voting is outside the scheduled window. Use /reminder-send test:true for a private preview.',
+            );
+        }
+        const { leaders } = await resolveReminderTarget(client, config);
+        deliver = () => deliverLeaderDMs(leaders.values(), config.guildId, kind, now, store, preferences);
     }
-    const { leaders } = await resolveReminderTarget(client, config);
     return async () => {
-        const result = await deliverLeaderDMs(leaders.values(), config.guildId, kind, now, store, preferences);
+        const result = await deliver();
         // Diagnostics never control delivery. Even a failed report write must not trigger a retry.
         try {
             await store.history?.save(config.guildId, {
@@ -82,18 +126,8 @@ export async function prepareReminder(
     };
 }
 
-/** Shared after roster resolution so an isolated exercise can target just its verified tester. */
-export async function deliverLeaderDMs(
-    leaders: Iterable<GuildMember>,
-    guildId: string,
-    kind: ScheduledReminderKind,
-    now: Date,
-    store: DeliveryState,
-    preferences: ReactionStore,
-    render = buildReminderMessage,
-) {
-    const window = votingWindow(now);
-    const result = {
+function emptyResult() {
+    return {
         sent: 0,
         skipped: 0,
         suppressed: 0,
@@ -101,6 +135,20 @@ export async function deliverLeaderDMs(
         failed: [] as string[],
         controlsFailed: [] as string[],
     };
+}
+
+/** Shared after roster resolution so an isolated exercise can target just its verified tester. */
+export async function deliverLeaderDMs(
+    leaders: Iterable<GuildMember>,
+    guildId: string,
+    kind: VotingReminderKind,
+    now: Date,
+    store: DeliveryState,
+    preferences: ReactionStore,
+    render = buildReminderMessage,
+) {
+    const window = votingWindow(now);
+    const result = emptyResult();
     for (const member of leaders) {
         await preferences.withRecipient(guildId, member.id, async () => {
             try {
@@ -134,8 +182,9 @@ export async function deliverLeaderDMs(
                 return;
             }
             try {
-                await addReminderReactions(
+                await trackReminder(
                     message,
+                    kind,
                     {
                         guildId,
                         userId: member.id,
@@ -148,7 +197,7 @@ export async function deliverLeaderDMs(
                 );
             } catch (error) {
                 // The DM was delivered: report setup failure separately, never resend it.
-                logError(`Could not set up reminder reactions for ${member.id}`, error);
+                logError(`Could not track reminder or set up reactions for ${member.id}`, error);
                 result.controlsFailed.push(member.id);
             }
         });
